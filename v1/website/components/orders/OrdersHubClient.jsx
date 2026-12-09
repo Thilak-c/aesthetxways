@@ -326,7 +326,7 @@ export default function OrdersHubClient() {
                     {order.items && order.items.length > 1 ? (
                       <div className="relative w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] shrink-0">
                         {order.items.length > 2 && (
-                          <div className="absolute top-0 right-0 w-[50px] h-[50px] sm:w-[56px] sm:h-[56px] bg-[#e9e9e9] rounded-[13px] sm:rounded-[15px] border border-white shadow-xs p-1.5 overflow-hidden flex items-center justify-center rotate-[7deg] translate-x-1.5 -translate-y-0.5">
+                          <div className="absolute top-0 right-0 w-[50px] h-[50px] sm:w-[56px] sm:h-[56px] rounded-[13px] sm:rounded-[15px] border border-white shadow-xs p-1.5 overflow-hidden flex items-center justify-center rotate-[7deg] translate-x-1.5 -translate-y-0.5">
                             <img
                               src={
                                 order.items[2]?.image ||
@@ -350,14 +350,14 @@ export default function OrdersHubClient() {
                               '/logo.png'
                             }
                             alt=""
-                            className="w-full h-full object-contain opacity-80"
+                            className="w-full h-full object-contain 0"
                             onError={(e) => {
                               e.currentTarget.src = '/logo.png';
                             }}
                           />
                         </div>
 
-                        <div className="absolute bottom-0 left-0 w-[54px] h-[54px] sm:w-[60px] sm:h-[60px] bg-[#f4f4f4] rounded-[14px] sm:rounded-[16px] border-2 border-white shadow-sm p-1.5 overflow-hidden flex items-center justify-center -rotate-[2deg]">
+                        <div className="absolute bottom-0 left-0 w-[54px] h-[54px] sm:w-[60px] sm:h-[60px] bg-[#fff] rounded-[14px] sm:rounded-[16px] border-2 border-white shadow-sm p-1.5 overflow-hidden flex items-center justify-center -rotate-[2deg]">
                           <img
                             src={firstItem.image || firstItem.mainImage || '/logo.png'}
                             alt={firstItem.name || 'Order item'}
@@ -373,7 +373,7 @@ export default function OrdersHubClient() {
                         </span>
                       </div>
                     ) : (
-                      <div className="w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] bg-[#f4f4f4] rounded-[16px] sm:rounded-[18px] flex items-center justify-center p-2 shrink-0 overflow-hidden">
+                      <div className="w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] rounded-[16px] sm:rounded-[18px] flex items-center justify-center p-2 shrink-0 overflow-hidden">
                         <img
                           src={firstItem.image || firstItem.mainImage || '/logo.png'}
                           alt={firstItem.name || 'Order item'}

@@ -558,23 +558,23 @@ export default function HomeClient({ initialProducts = [], initialBanners = [] }
           )}
         </div>
         
-        <div className="mt-2 flex flex-col flex-1">
-          <h3 className="text-[10px] font-bold tracking-wide uppercase text-black line-clamp-1">
+        <div className="mt-2.5 md:mt-3 flex flex-col flex-1">
+          <h3 className="text-[10px] md:text-[13px] font-bold tracking-wide uppercase text-black line-clamp-1">
             {product.name}
           </h3>
-          <span className="text-[8px] text-zinc-400 uppercase tracking-wider font-medium mt-0.5">
+          <span className="text-[8px] md:text-[10px] text-zinc-400 uppercase tracking-wider font-medium mt-0.5">
             {product.category}
           </span>
           <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-            <span className="text-[9px] font-semibold text-black">
+            <span className="text-[9px] md:text-[13px] font-semibold text-black">
               ₹{product.price.toLocaleString('en-IN')}
             </span>
             {(product.listedPrice || product.originalPrice) && (product.listedPrice || product.originalPrice) > product.price && (
               <>
-                <span className="text-[8.5px] text-zinc-400 line-through">
+                <span className="text-[8.5px] md:text-[11.5px] text-zinc-400 line-through">
                   ₹{(product.listedPrice || product.originalPrice).toLocaleString('en-IN')}
                 </span>
-                <span className="text-[8.5px] font-bold text-[#008a00]">
+                <span className="text-[8.5px] md:text-[11px] font-bold text-[#008a00]">
                   {Math.round((((product.listedPrice || product.originalPrice) - product.price) / (product.listedPrice || product.originalPrice)) * 100)}% off
                 </span>
               </>
@@ -631,35 +631,37 @@ export default function HomeClient({ initialProducts = [], initialBanners = [] }
       </div>
 
       {/* Horizontal Category Scroll */}
-      <nav className="flex overflow-x-auto scrollbar-hide px-4 py-3 gap-5 border-b border-zinc-100 bg-white">
-        {categories.map((cat) => (
-          <button
-            key={cat}
-            onClick={() => {
-              setActiveCategory(cat);
-              isProgrammaticScrollRef.current = true;
-              if (cat === 'All') {
-                document.getElementById('shop-content')?.scrollIntoView({ behavior: 'smooth' });
-              } else {
-                const targetId = `category-section-${cat.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
-                document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' });
-              }
-              setTimeout(() => {
-                isProgrammaticScrollRef.current = false;
-              }, 800);
-            }}
-            className={`text-[9px] tracking-wider uppercase font-semibold whitespace-nowrap pb-1 transition-all relative ${activeCategory === cat ? 'text-black' : 'text-zinc-400 hover:text-zinc-600'
-              }`}
-          >
-            {cat === 'Apparel / Clothing' ? 'Apparel' : cat}
-            {activeCategory === cat && (
-              <span className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-black rounded-full" />
-            )}
-          </button>
-        ))}
-      </nav>
+      <div className="w-full border-b border-zinc-100 bg-white">
+        <nav className="max-w-[1440px] mx-auto flex overflow-x-auto scrollbar-hide px-4 sm:px-8 py-3 md:py-3.5 gap-5 md:gap-8">
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              onClick={() => {
+                setActiveCategory(cat);
+                isProgrammaticScrollRef.current = true;
+                if (cat === 'All') {
+                  document.getElementById('shop-content')?.scrollIntoView({ behavior: 'smooth' });
+                } else {
+                  const targetId = `category-section-${cat.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+                  document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' });
+                }
+                setTimeout(() => {
+                  isProgrammaticScrollRef.current = false;
+                }, 800);
+              }}
+              className={`text-[9px] md:text-[11px] tracking-wider uppercase font-semibold whitespace-nowrap pb-1 transition-all relative cursor-pointer ${activeCategory === cat ? 'text-black' : 'text-zinc-400 hover:text-zinc-600'
+                }`}
+            >
+              {cat === 'Apparel / Clothing' ? 'Apparel' : cat}
+              {activeCategory === cat && (
+                <span className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-black rounded-full" />
+              )}
+            </button>
+          ))}
+        </nav>
+      </div>
 
-      {/* Hero Carousel - Shows single image at a time */}
+      {/* Hero Section: Mobile Swipe Carousel (< md) & PC 3-Column Editorial Grid (md+) */}
       {(() => {
         const leftBanner = banners.find((b) => b.position === 'left') || {
           imageUrl: '/home/b1.webp',
@@ -677,109 +679,129 @@ export default function HomeClient({ initialProducts = [], initialBanners = [] }
         const heroBanners = [leftBanner, rightTopBanner, rightBottomBanner];
 
         return (
-          <div className="px-4 py-3">
-            <div 
-              className="w-full aspect-[4/5] relative overflow-hidden rounded-[2px] bg-zinc-50 group"
-              onMouseEnter={() => setIsHovered(true)}
-              onMouseLeave={() => setIsHovered(false)}
-              onTouchStart={() => setAutoplayEnabled(false)}
-            >
-              {/* Slides Wrapper for Scroll Snap */}
-              <div
-                ref={sliderRef}
-                onScroll={handleScroll}
-                className="w-full h-full flex overflow-x-auto snap-x snap-mandatory scrollbar-hide scroll-smooth rounded-[2px]"
-                style={{ WebkitOverflowScrolling: 'touch' }}
+          <>
+            {/* Mobile Carousel */}
+            <div className="md:hidden px-4 py-3">
+              <div 
+                className="w-full aspect-[4/5] relative overflow-hidden rounded-[2px] bg-zinc-50 group"
+                onMouseEnter={() => setIsHovered(true)}
+                onMouseLeave={() => setIsHovered(false)}
+                onTouchStart={() => setAutoplayEnabled(false)}
               >
-                {heroBanners.map((banner, index) => {
-                  return (
-                    <Link
-                      key={index}
-                      href={banner.productLink}
-                      className="w-full h-full flex-shrink-0 snap-start snap-always relative block"
-                    >
-                      <img
-                        src={banner.imageUrl}
-                        alt={`Hero Banner ${index + 1}`}
-                        className="w-full h-full object-cover filter brightness-[0.98] group-hover:scale-[1.01] transition-transform duration-500 ease-out"
-                      />
-                    </Link>
-                  );
-                })}
-              </div>
-
-              {/* Navigation Arrows */}
-              {heroBanners.length > 1 && (
-                <>
-                  <button
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setAutoplayEnabled(false);
-                      setCurrentBannerIndex((prev) => (prev - 1 + heroBanners.length) % heroBanners.length);
-                    }}
-                    className="absolute left-4 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white/20 hover:bg-white/40 border border-white/20 backdrop-blur-md flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-all duration-300 hover:scale-105 cursor-pointer"
-                    aria-label="Previous Slide"
-                  >
-                    <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setAutoplayEnabled(false);
-                      setCurrentBannerIndex((prev) => (prev + 1) % heroBanners.length);
-                    }}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white/20 hover:bg-white/40 border border-white/20 backdrop-blur-md flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-all duration-300 hover:scale-105 cursor-pointer"
-                    aria-label="Next Slide"
-                  >
-                    <ChevronRight className="w-4 h-4 stroke-[2.5]" />
-                  </button>
-                </>
-              )}
-
-              {/* Indicator Dots */}
-              {heroBanners.length > 1 && (
-                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
-                  {heroBanners.map((_, index) => {
-                    const isActive = index === currentBannerIndex;
+                {/* Slides Wrapper for Scroll Snap */}
+                <div
+                  ref={sliderRef}
+                  onScroll={handleScroll}
+                  className="w-full h-full flex overflow-x-auto snap-x snap-mandatory scrollbar-hide scroll-smooth rounded-[2px]"
+                  style={{ WebkitOverflowScrolling: 'touch' }}
+                >
+                  {heroBanners.map((banner, index) => {
                     return (
-                      <button
+                      <Link
                         key={index}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          setAutoplayEnabled(false);
-                          setCurrentBannerIndex(index);
-                        }}
-                        className={`h-2 rounded-full transition-all duration-300 cursor-pointer border ${
-                          isActive
-                            ? 'w-5 bg-white border-white shadow-[0_0_8px_rgba(255,255,255,0.4)]'
-                            : 'w-2 bg-white/20 backdrop-blur-md border-white/10 hover:bg-white/40'
-                        }`}
-                        aria-label={`Go to slide ${index + 1}`}
-                      />
+                        href={banner.productLink}
+                        className="w-full h-full flex-shrink-0 snap-start snap-always relative block"
+                      >
+                        <img
+                          src={banner.imageUrl}
+                          alt={`Hero Banner ${index + 1}`}
+                          className="w-full h-full object-cover filter brightness-[0.98] group-hover:scale-[1.01] transition-transform duration-500 ease-out"
+                        />
+                      </Link>
                     );
                   })}
                 </div>
-              )}
+
+                {/* Navigation Arrows */}
+                {heroBanners.length > 1 && (
+                  <>
+                    <button
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setAutoplayEnabled(false);
+                        setCurrentBannerIndex((prev) => (prev - 1 + heroBanners.length) % heroBanners.length);
+                      }}
+                      className="absolute left-4 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white/20 hover:bg-white/40 border border-white/20 backdrop-blur-md flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-all duration-300 hover:scale-105 cursor-pointer"
+                      aria-label="Previous Slide"
+                    >
+                      <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setAutoplayEnabled(false);
+                        setCurrentBannerIndex((prev) => (prev + 1) % heroBanners.length);
+                      }}
+                      className="absolute right-4 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white/20 hover:bg-white/40 border border-white/20 backdrop-blur-md flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-all duration-300 hover:scale-105 cursor-pointer"
+                      aria-label="Next Slide"
+                    >
+                      <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+                    </button>
+                  </>
+                )}
+
+                {/* Indicator Dots */}
+                {heroBanners.length > 1 && (
+                  <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+                    {heroBanners.map((_, index) => {
+                      const isActive = index === currentBannerIndex;
+                      return (
+                        <button
+                          key={index}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setAutoplayEnabled(false);
+                            setCurrentBannerIndex(index);
+                          }}
+                          className={`h-2 rounded-full transition-all duration-300 cursor-pointer border ${
+                            isActive
+                              ? 'w-5 bg-white border-white shadow-[0_0_8px_rgba(255,255,255,0.4)]'
+                              : 'w-2 bg-white/20 backdrop-blur-md border-white/10 hover:bg-white/40'
+                          }`}
+                          aria-label={`Go to slide ${index + 1}`}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+
+            {/* PC 3-Column Editorial Showcase */}
+            <div className="hidden md:grid md:grid-cols-3 gap-4 max-w-[1440px] w-full mx-auto px-5 sm:px-8 py-6">
+              {heroBanners.map((banner, index) => (
+                <Link
+                  key={index}
+                  href={banner.productLink}
+                  className="w-full aspect-[4/5] relative overflow-hidden rounded-[2px] bg-zinc-50 group block"
+                >
+                  <img
+                    src={banner.imageUrl}
+                    alt={`Hero Banner ${index + 1}`}
+                    className="w-full h-full object-cover filter brightness-[0.98] group-hover:scale-[1.02] transition-transform duration-500 ease-out"
+                  />
+                </Link>
+              ))}
+            </div>
+          </>
         );
       })()}
 
       {/* Main Content Area */}
-      <main id="shop-content" className="flex-1 px-4 pb-28">
-        <div className="flex items-center justify-between py-2 mb-2">
-          <span className="text-[9px] tracking-widest uppercase font-bold text-zinc-400">
+      <main id="shop-content" className="w-full max-w-[1440px] mx-auto flex-1 px-4 sm:px-8 pb-24 md:pb-12">
+        <div className="flex items-center justify-between py-2 mb-2 md:mb-4">
+          <span className="text-[9px] md:text-[11px] tracking-widest uppercase font-bold text-zinc-400">
             {activeCategory === 'All' ? 'ALL PRODUCTS' : `CATALOGUE / ${activeCategory.toUpperCase()}`}
           </span>
-          <span className="text-[9px] text-zinc-400 font-medium">
+          <span className="text-[9px] md:text-[11px] text-zinc-400 font-medium">
             {products.length} {products.length === 1 ? 'item' : 'items'}
           </span>
         </div>
 
         {/* Loading Skeleton */}
         {loading ? (
-          <div className={`grid gap-x-3 transition-all duration-300 ${
-            layoutView === 'grid' ? 'grid-cols-2 gap-y-6' : 'grid-cols-1 gap-y-10'
+          <div className={`grid gap-x-3 md:gap-x-5 transition-all duration-300 ${
+            layoutView === 'grid' ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-y-6 md:gap-y-10' : 'grid-cols-1 gap-y-10'
           }`}>
             {[1, 2, 3, 4].map((i) => (
               <div key={i} className="flex flex-col">
@@ -829,19 +851,19 @@ export default function HomeClient({ initialProducts = [], initialBanners = [] }
               <div 
                 key={categoryName} 
                 id={`category-section-${categoryName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`} 
-                className="mb-14 last:mb-0 scroll-mt-16"
+                className="mb-14 md:mb-16 last:mb-0 scroll-mt-24"
               >
                 {/* Premium Divider & Section Header */}
                 <div className="flex items-center justify-between py-2 mb-5 border-b border-zinc-100">
-                  <h2 className="text-[11px] tracking-widest uppercase font-bold text-black font-lovelo-black">
+                  <h2 className="text-[11px] md:text-[14px] tracking-widest uppercase font-bold text-black font-lovelo-black">
                     {categoryName === 'Apparel / Clothing' ? 'APPAREL' : categoryName.toUpperCase()}
                   </h2>
-                  <span className="text-[9px] text-zinc-400 uppercase tracking-wider font-semibold">
+                  <span className="text-[9px] md:text-[11px] text-zinc-400 uppercase tracking-wider font-semibold">
                     {categoryProducts.length} {categoryProducts.length === 1 ? 'item' : 'items'}
                   </span>
                 </div>
-                <div className={`grid gap-x-3 transition-all duration-300 ease-in-out ${
-                  layoutView === 'grid' ? 'grid-cols-2 gap-y-6' : 'grid-cols-1 gap-y-10'
+                <div className={`grid gap-x-3 md:gap-x-5 transition-all duration-300 ease-in-out ${
+                  layoutView === 'grid' ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-y-6 md:gap-y-10' : 'grid-cols-1 md:grid-cols-2 gap-y-10'
                 } ${isChangingLayout ? 'opacity-0 scale-95 pointer-events-none' : 'opacity-100 scale-100'} animate-slide-up-fade`}>
                   {categoryProducts.map(renderProductCard)}
                 </div>

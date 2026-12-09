@@ -110,8 +110,8 @@ export default function StoresClient() {
 
   return (
     <div className="flex flex-col flex-1 bg-white relative pb-20 min-h-[90vh]">
-      {/* Top Header */}
-      <header className="sticky top-0 z-40 bg-white border-b border-zinc-100 px-4 py-3 flex items-center justify-between">
+      {/* Top Sub-Header (Mobile only - PC uses top nav) */}
+      <header className="md:hidden sticky top-0 z-30 bg-white border-b border-zinc-100 px-4 py-3 flex items-center justify-between">
         <button onClick={() => router.push('/')} className="text-zinc-950 hover:text-black p-1">
           <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
         </button>
@@ -120,25 +120,25 @@ export default function StoresClient() {
       </header>
 
       {/* Main Container */}
-      <main className="flex-1 px-4 py-6 overflow-y-auto">
+      <main className="flex-1 w-full max-w-[1160px] mx-auto px-4 sm:px-8 py-6 md:py-10">
 
         {/* Title Section */}
-        <div className="mb-6">
-          <h1 className="font-lovelo-black text-2xl tracking-widest text-zinc-900 leading-none">
+        <div className="mb-6 md:mb-8">
+          <h1 className="font-lovelo-black text-2xl md:text-3xl tracking-widest text-zinc-900 leading-none">
             AesthetXways Store
           </h1>
-          <p className="text-[8px] tracking-[0.2em] uppercase text-zinc-400 font-semibold mt-2.5 max-w-[300px] leading-relaxed">
+          <p className="text-[8px] md:text-[11px] tracking-[0.2em] uppercase text-zinc-400 font-semibold mt-2.5 max-w-[460px] leading-relaxed">
             VISIT OUR PHYSICAL STORES AND EXPERIENCE THE STREETWEAR DROP-CENTER FIRSTHAND.
           </p>
         </div>
 
         {/* Store Tabs Switcher */}
-        <div className="flex bg-zinc-100 p-0.5 rounded-[3px] border border-zinc-200/40 shadow-inner w-full mb-6">
+        <div className="flex bg-zinc-100 p-0.5 rounded-[3px] border border-zinc-200/40 shadow-inner w-full md:max-w-[360px] mb-6 md:mb-8">
           {STORES.map((store) => (
             <button
               key={store.id}
               onClick={() => setActiveStoreId(store.id)}
-              className={`flex-1 text-center py-2.5 text-[9px] tracking-widest uppercase font-bold transition-all duration-200 rounded-[2px] cursor-pointer ${activeStoreId === store.id
+              className={`flex-1 text-center py-2.5 text-[9px] md:text-[11px] tracking-widest uppercase font-bold transition-all duration-200 rounded-[2px] cursor-pointer ${activeStoreId === store.id
                 ? 'bg-black text-white shadow-xs'
                 : 'text-zinc-400 hover:text-zinc-900'
                 }`}
@@ -147,6 +147,9 @@ export default function StoresClient() {
             </button>
           ))}
         </div>
+
+        <div className="lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start">
+          <div className="lg:col-span-7">
 
         {/* Store Map Location Image */}
         <div className="relative w-full aspect-video bg-zinc-950 border border-zinc-100 rounded-[2px] overflow-hidden shadow-md group mb-2">
@@ -190,6 +193,7 @@ export default function StoresClient() {
             <span className="text-[8px] tracking-widest uppercase font-bold text-zinc-700">Call Store</span>
           </a>
 
+          {/* Button Share */}
           <button
             onClick={handleShare}
             className="flex flex-col items-center justify-center py-2.5 border border-zinc-250 rounded-[2px] bg-zinc-50 hover:bg-zinc-100 text-zinc-900 transition-all text-center gap-1 cursor-pointer select-none active:scale-[0.98]"
@@ -207,9 +211,10 @@ export default function StoresClient() {
             )}
           </button>
         </div>
+        </div>
 
         {/* Detailed Info Cards Grid */}
-        <div className="flex flex-col gap-5">
+        <div className="lg:col-span-5 flex flex-col gap-5">
 
           {/* Card 1: Store Information */}
           <div className="border border-zinc-100 bg-zinc-50/50 rounded-[2px] p-4 flex flex-col gap-3">
@@ -286,6 +291,7 @@ export default function StoresClient() {
               })}
             </div>
           </div>
+        </div>
         </div>
 
         {/* Footer */}

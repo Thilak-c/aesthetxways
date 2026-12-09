@@ -475,116 +475,163 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
   return (
     <div className="w-full bg-white select-none font-['Helvetica_Now_Text',sans-serif] text-[#111111] pb-24">
       {/* Main Container */}
-      <div className="w-full max-w-[540px] md:max-w-[800px] mx-auto px-4 sm:px-6 pt-10 sm:pt-6">
-        {/* Top Header Block matching Sonu exact design */}
-        <div className="flex flex-col text-left mb-4">
-          <span className="text-[#c83200] text-[14px] sm:text-[15px] font-medium leading-none mb-1.5">
-            Just In
-          </span>
+      <div className="w-full max-w-[540px] lg:max-w-[1160px] mx-auto px-4 sm:px-8 pt-6 lg:pt-10">
+        <div className="lg:grid lg:grid-cols-12 lg:gap-12 lg:items-start">
+          {/* Left Column on PC: Sticky Gallery & Thumbnails */}
+          <div className="lg:col-span-7 lg:sticky lg:top-24">
+            {/* Mobile Title Block (shown on < lg) */}
+            <div className="flex flex-col text-left mb-4 lg:hidden">
+              <span className="text-[#c83200] text-[14px] sm:text-[15px] font-medium leading-none mb-1.5">
+                Just In
+              </span>
 
-          <h1
-            className="text-[22px] sm:text-[26px] font-medium text-[#111111] tracking-tight leading-snug font-['Helvetica_Now_Text_Medium',sans-serif]"
-            style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
-          >
-            {product.name}
-          </h1>
+              <h1
+                className="text-[22px] sm:text-[26px] font-medium text-[#111111] tracking-tight leading-snug font-['Helvetica_Now_Text_Medium',sans-serif]"
+                style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+              >
+                {product.name}
+              </h1>
 
-          <p className="text-[15px] sm:text-[16px] text-[#707072] mt-0.5 leading-tight">
-            {product.category || 'Apparel'}
-          </p>
+              <p className="text-[15px] sm:text-[16px] text-[#707072] mt-0.5 leading-tight">
+                {product.category || 'Apparel'}
+              </p>
 
-          <div className="flex items-baseline gap-2.5 mt-2 flex-wrap">
-            <span
-              className="text-[18px] sm:text-[20px] font-bold text-[#111111] font-['Helvetica_Now_Text_Medium',sans-serif]"
-              style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
-            >
-              ₹{product.price.toLocaleString('en-IN')}
-            </span>
-            {(product.listedPrice || product.originalPrice) && (product.listedPrice || product.originalPrice) > product.price && (
-              <>
-                <span className="text-[14px] sm:text-[15px] text-[#707072] line-through">
-                  ₹{(product.listedPrice || product.originalPrice).toLocaleString('en-IN')}
+              <div className="flex items-baseline gap-2.5 mt-2 flex-wrap">
+                <span
+                  className="text-[18px] sm:text-[20px] font-bold text-[#111111] font-['Helvetica_Now_Text_Medium',sans-serif]"
+                  style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                >
+                  ₹{product.price.toLocaleString('en-IN')}
                 </span>
-                <span className="text-[13px] sm:text-[14px] font-bold text-[#008a00]">
-                  {Math.round((((product.listedPrice || product.originalPrice) - product.price) / (product.listedPrice || product.originalPrice)) * 100)}% off
-                </span>
-              </>
+                {(product.listedPrice || product.originalPrice) && (product.listedPrice || product.originalPrice) > product.price && (
+                  <>
+                    <span className="text-[14px] sm:text-[15px] text-[#707072] line-through">
+                      ₹{(product.listedPrice || product.originalPrice).toLocaleString('en-IN')}
+                    </span>
+                    <span className="text-[13px] sm:text-[14px] font-bold text-[#008a00]">
+                      {Math.round((((product.listedPrice || product.originalPrice) - product.price) / (product.listedPrice || product.originalPrice)) * 100)}% off
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <p className="text-[13px] text-[#707072] mt-0.5">
+                Inclusive of all taxes
+              </p>
+            </div>
+
+            {/* Product Hero Image Area */}
+            <div className="w-full rounded-xl flex items-center justify-center p-2 lg:p-6 min-h-[340px] sm:min-h-[440px] lg:min-h-[540px] relative overflow-hidden group">
+              <FallbackImage
+                src={activeImage}
+                alt={product.name}
+                className="w-full h-auto max-h-[380px] lg:max-h-[520px] object-contain transition-transform duration-500 group-hover:scale-105"
+                logoSize="w-8 h-8"
+              />
+
+              {/* Arrows */}
+              {productImages.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentImageIndex((prev) => (prev - 1 + productImages.length) % productImages.length)}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white flex items-center justify-center shadow-sm transition-opacity opacity-0 group-hover:opacity-100 cursor-pointer"
+                    aria-label="Previous image"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentImageIndex((prev) => (prev + 1) % productImages.length)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white flex items-center justify-center shadow-sm transition-opacity opacity-0 group-hover:opacity-100 cursor-pointer"
+                    aria-label="Next image"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Carousel Pagination Dots */}
+            {productImages.length > 1 && (
+              <div className="flex items-center justify-center gap-2 py-3.5">
+                {productImages.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setCurrentImageIndex(idx)}
+                    className={`transition-all rounded-full ${
+                      currentImageIndex === idx ? 'w-5 h-2 bg-[#111111]' : 'w-2 h-2 bg-[#d2d2d2] hover:bg-[#8d8d8d]'
+                    }`}
+                    aria-label={`Slide ${idx + 1}`}
+                  />
+                ))}
+              </div>
+            )}
+
+            {/* Thumbnails Row */}
+            {productImages.length > 1 && (
+              <div className="grid grid-cols-4 sm:grid-cols-5 gap-2.5 my-3">
+                {productImages.map((img, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setCurrentImageIndex(idx)}
+                    className={`aspect-square bg-[#f5f5f5] rounded-lg overflow-hidden flex items-center justify-center cursor-pointer transition-all ${
+                      currentImageIndex === idx
+                        ? 'border-2 border-[#111111] shadow-xs'
+                        : 'border border-transparent hover:border-neutral-300'
+                    }`}
+                  >
+                    <img src={img} alt="" className="w-full h-full object-contain mix-blend-multiply" />
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
-          <p className="text-[13px] text-[#707072] mt-0.5">
-            Inclusive of all taxes
-          </p>
-        </div>
+          {/* Right Column on PC: Title, Sizes, CTA, Description & Details */}
+          <div className="lg:col-span-5">
+            {/* Desktop Title Block (shown on lg+) */}
+            <div className="hidden lg:flex flex-col text-left mb-6 pb-5 border-b border-neutral-100">
+              <span className="text-[#c83200] text-[14px] font-medium leading-none mb-2">
+                Just In
+              </span>
 
-        {/* Product Hero Image Area */}
-        <div className="w-full bg-[] rounded-xl flex items-center justify-center p-0 sm:p-0 min-h-[340px] sm:min-h-[440px] relative overflow-hidden group">
-          <FallbackImage
-            src={activeImage}
-            alt={product.name}
-            className="w-full h-auto max-h-[380px] object-contain transition-transform duration-500 group-hover:scale-105"
-            logoSize="w-8 h-8"
-          />
-
-          {/* Arrows */}
-          {productImages.length > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={() => setCurrentImageIndex((prev) => (prev - 1 + productImages.length) % productImages.length)}
-                className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white flex items-center justify-center shadow-sm transition-opacity opacity-0 group-hover:opacity-100"
-                aria-label="Previous image"
+              <h1
+                className="text-[28px] font-medium text-[#111111] tracking-tight leading-snug font-['Helvetica_Now_Text_Medium',sans-serif]"
+                style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
               >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrentImageIndex((prev) => (prev + 1) % productImages.length)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white flex items-center justify-center shadow-sm transition-opacity opacity-0 group-hover:opacity-100"
-                aria-label="Next image"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </>
-          )}
-        </div>
+                {product.name}
+              </h1>
 
-        {/* Carousel Pagination Dots */}
-        {productImages.length > 1 && (
-          <div className="flex items-center justify-center gap-2 py-3.5">
-            {productImages.map((_, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => setCurrentImageIndex(idx)}
-                className={`transition-all rounded-full ${
-                  currentImageIndex === idx ? 'w-5 h-2 bg-[#111111]' : 'w-2 h-2 bg-[#d2d2d2] hover:bg-[#8d8d8d]'
-                }`}
-                aria-label={`Slide ${idx + 1}`}
-              />
-            ))}
-          </div>
-        )}
+              <p className="text-[15px] text-[#707072] mt-1 leading-tight">
+                {product.category || 'Apparel'}
+              </p>
 
-        {/* Thumbnails Row */}
-        {productImages.length > 1 && (
-          <div className="grid grid-cols-4 gap-2.5 my-3">
-            {productImages.map((img, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => setCurrentImageIndex(idx)}
-                className={`aspect-square bg-[#f5f5f5] rounded-lg overflow-hidden flex items-center justify-center cursor-pointer transition-all ${
-                  currentImageIndex === idx
-                    ? 'border-2 border-[#111111] shadow-xs'
-                    : 'border border-transparent hover:border-neutral-300'
-                }`}
-              >
-                <img src={img} alt="" className="w-full h-full object-contain mix-blend-multiply" />
-              </button>
-            ))}
-          </div>
-        )}
+              <div className="flex items-baseline gap-2.5 mt-3 flex-wrap">
+                <span
+                  className="text-[22px] font-bold text-[#111111] font-['Helvetica_Now_Text_Medium',sans-serif]"
+                  style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                >
+                  ₹{product.price.toLocaleString('en-IN')}
+                </span>
+                {(product.listedPrice || product.originalPrice) && (product.listedPrice || product.originalPrice) > product.price && (
+                  <>
+                    <span className="text-[15px] text-[#707072] line-through">
+                      ₹{(product.listedPrice || product.originalPrice).toLocaleString('en-IN')}
+                    </span>
+                    <span className="text-[14px] font-bold text-[#008a00]">
+                      {Math.round((((product.listedPrice || product.originalPrice) - product.price) / (product.listedPrice || product.originalPrice)) * 100)}% off
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <p className="text-[13px] text-[#707072] mt-1">
+                Inclusive of all taxes
+              </p>
+            </div>
 
         {/* Size Selection Section (Only shown if product has multiple sizes) */}
         {hasMultipleSizes && (
@@ -873,6 +920,8 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
 
         {/* Thin divider before carousels */}
         <div className="border-t border-[#e5e5e5] mb-2" />
+          </div>
+        </div>
 
         {/* 4. Section 1: More From {Category} (strictly matching Image 2) */}
         <div className="mt-8 mb-6">

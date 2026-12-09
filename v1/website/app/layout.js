@@ -107,20 +107,14 @@ export default function RootLayout({ children }) {
           }}
         />
       </head>
-      <body className="bg-zinc-100 sm:bg-zinc-950 sm:flex sm:justify-center sm:items-center text-zinc-950 font-sans p-0 sm:p-6 sm:overflow-hidden relative">
-        {/* Premium Luxury Tech Glow Backdrop - Visible on Desktop only */}
-        {/* <div className="hidden sm:block absolute inset-0  pointer-events-none z-0" /> */}
-        {/* <div className="hidden sm:block absolute inset-0 bg-[linear-gradient(to_right,#ffffff03_1px,transparent_1px),linear-gradient(to_bottom,#ffffff03_1px,transparent_1px)] bg-[size:32px_32px] pointer-events-none z-0" /> */}
-
-        {/* Premium Mobile Phone Mock Frame Shell */}
+      <body className="bg-white text-zinc-950 font-sans min-h-screen relative">
+        {/* Responsive Storefront Shell (Full-viewport on PC & Mobile) */}
         <div
           id="phone-mock-shell"
-          className="relative w-full  min-h-screen sm:min-h-0 h-auto sm:h-[880px] sm:max-h-[92vh] bg-white sm:rounded-[52px] flex flex-col sm:overflow-hidden sm:transition-all sm:duration-500 z-10"
+          className="relative w-full min-h-screen bg-white flex flex-col overflow-x-clip z-10"
         >
-
-
-          {/* Main Mobile App Container */}
-          <div id="mobile-frame" className="w-full flex-1 flex flex-col relative bg-white pb-12">
+          {/* Main App Container */}
+          <div id="mobile-frame" className="w-full flex-1 flex flex-col relative bg-white pb-16 md:pb-0">
             <SiteStatusGate>
               <SplashWrapper>
                 <Header />
@@ -129,7 +123,6 @@ export default function RootLayout({ children }) {
               </SplashWrapper>
             </SiteStatusGate>
           </div>
-
         </div>
       </body>
     </html>

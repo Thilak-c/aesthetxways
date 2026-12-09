@@ -10,8 +10,6 @@ import LoginModal from './auth/LoginModal';
 
 export default function Header() {
   const pathname = usePathname();
-  if (pathname?.startsWith('/bill')) return null;
-
   const [cartCount, setCartCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -60,11 +58,14 @@ export default function Header() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [searchOpen, menuOpen]);
 
-  // Lock body scroll and immediately focus input so mobile keyboard opens on search click
+  // Lock body scroll and focus input only after search overlay opens
   useEffect(() => {
     if (searchOpen) {
       document.body.style.overflow = 'hidden';
-      searchInputRef.current?.focus();
+      const timer = setTimeout(() => {
+        searchInputRef.current?.focus({ preventScroll: true });
+      }, 50);
+      return () => clearTimeout(timer);
     } else if (!menuOpen) {
       document.body.style.overflow = '';
       searchInputRef.current?.blur();
@@ -79,6 +80,8 @@ export default function Header() {
     }
   }, [menuOpen, searchOpen]);
 
+  if (pathname?.startsWith('/bill')) return null;
+
   function handleSearchSubmit(e) {
     e.preventDefault();
     if (searchQuery.trim()) {
@@ -88,20 +91,26 @@ export default function Header() {
   }
 
   const primaryMenuItems = [
-    { label: 'New & Featured', href: '/#collection', hasArrow: true },
-    { label: 'Men', href: '/#collection', hasArrow: true },
-    { label: 'Women', href: '/#collection', hasArrow: true },
-    { label: 'Kids', href: '/#collection', hasArrow: true },
-    { label: 'Jordan', href: '/#collection', hasArrow: true },
-    { label: 'Download Nike App', href: '/#download', hasArrow: false },
+    { label: 'Shop', href: '/', hasArrow: true },
+    { label: 'Stores', href: '/stores', hasArrow: true },
+    { label: 'Orders', href: '/orders', hasArrow: true },
+    { label: 'Favourites', href: '/favourites', hasArrow: true },
+    { label: 'Bag', href: '/cart', hasArrow: false },
+  ];
+
+  const desktopNavLinks = [
+    { label: 'Shop', href: '/', active: pathname === '/' || pathname?.startsWith('/product/') },
+    { label: 'Stores', href: '/stores', active: pathname === '/stores' },
+    { label: 'Orders', href: '/orders', active: pathname === '/orders' || pathname?.startsWith('/order') },
+    { label: 'Favourites', href: '/favourites', active: pathname === '/favourites' || pathname === '/favorites' },
   ];
 
   return (
     <>
-      <header className="relative z-40 w-full bg-white  transition-all duration-200">
-        <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 h-16 sm:h-20 flex items-center justify-between">
+      <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-md border-b border-zinc-100 transition-all duration-200">
+        <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 h-16 sm:h-20 flex items-center justify-between gap-6">
           {/* Left section: Logo */}
-          <div className="flex items-center">
+          <div className="flex items-center shrink-0">
             <Link href="/" className="inline-flex items-center transition-opacity hover:opacity-85" aria-label="Home">
               <img
                 src="/logo_t.svg"
@@ -113,15 +122,30 @@ export default function Header() {
             </Link>
           </div>
 
+          {/* Center section: Desktop Navigation (PC only) */}
+          <nav className="hidden md:flex items-center gap-8" aria-label="Primary Navigation">
+            {desktopNavLinks.map((nav) => (
+              <Link
+                key={nav.href}
+                href={nav.href}
+                className={`relative py-1 text-[13px] tracking-[0.06em] uppercase font-medium transition-colors ${
+                  nav.active ? 'text-[#111111]' : 'text-[#707072] hover:text-[#111111]'
+                }`}
+              >
+                {nav.label}
+                {nav.active && (
+                  <span className="absolute left-0 right-0 -bottom-0.5 h-[1.5px] bg-[#111111] rounded-full" />
+                )}
+              </Link>
+            ))}
+          </nav>
+
           {/* Right section: Search, Bag, Hamburger */}
           <div className="flex items-center gap-4 sm:gap-4.5">
             {/* Search Button */}
             <button
               type="button"
-              onClick={() => {
-                setSearchOpen(true);
-                searchInputRef.current?.focus();
-              }}
+              onClick={() => setSearchOpen(true)}
               className="transition-colors flex items-center justify-center text-[#111111]"
               aria-label="Search"
               aria-expanded={searchOpen}
@@ -183,12 +207,13 @@ export default function Header() {
 
       {/* Slide-over Drawer Panel */}
       <aside
-        className={`fixed top-0 right-0 bottom-0 w-[320px] sm:w-[360px] bg-white z-50 shadow-2xl flex flex-col justify-between overflow-y-auto transform transition-transform duration-300 ease-out font-['Helvetica_Now_Text_Medium',sans-serif] ${
-          menuOpen ? 'translate-x-0' : 'translate-x-full'
+        className={`fixed top-0 right-0 bottom-0 w-[320px] sm:w-[360px] bg-white z-50 shadow-2xl flex flex-col justify-between overflow-y-auto transform transition-all duration-300 ease-out font-['Helvetica_Now_Text_Medium',sans-serif] ${
+          menuOpen ? 'translate-x-0 visible pointer-events-auto' : 'translate-x-full invisible pointer-events-none'
         }`}
         style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
         role="dialog"
         aria-modal="true"
+        aria-hidden={!menuOpen}
         aria-label="Navigation Menu"
       >
         <div className="p-6 sm:p-8 flex flex-col">
@@ -337,15 +362,16 @@ export default function Header() {
       {/* Full-screen Search Window sliding in from the right with opacity transition */}
       <div
         className={`fixed inset-0 z-50 bg-white flex flex-col transition-all duration-300 ease-out font-['Helvetica_Now_Text_Medium',sans-serif] ${
-          searchOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : 'translate-x-full opacity-0 pointer-events-none'
+          searchOpen ? 'translate-x-0 opacity-100 visible pointer-events-auto' : 'translate-x-full opacity-0 invisible pointer-events-none'
         }`}
         style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
         role="dialog"
         aria-modal="true"
-        aria-label="Search shoes"
+        aria-hidden={!searchOpen}
+        aria-label="Search products"
       >
         {/* Top Search Bar */}
-        <div className="w-full px-4 pt-3 pb-3 sm:px-8 sm:pt-4 flex items-center gap-3">
+        <div className="w-full max-w-[960px] mx-auto px-4 pt-3 pb-3 sm:px-8 sm:pt-6 flex items-center gap-3">
           {/* Pill Input */}
           <form
             onSubmit={handleSearchSubmit}
@@ -369,7 +395,6 @@ export default function Header() {
             </svg>
             <input
               ref={searchInputRef}
-              autoFocus
               type="search"
               placeholder="Search"
               value={searchQuery}
