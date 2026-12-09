@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getRazorpayConfig } from '@/lib/razorpay';
 
 export async function POST(request) {
   try {
@@ -31,8 +32,7 @@ export async function POST(request) {
       );
     }
 
-    const keyId = process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
-    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    const { keyId, keySecret, mode } = getRazorpayConfig();
 
     if (!keyId || !keySecret) {
       console.error('Razorpay keys not configured on server');
@@ -40,6 +40,10 @@ export async function POST(request) {
         { error: 'Payment gateway configuration error' },
         { status: 500 }
       );
+    }
+
+    if (process.env.NODE_ENV === 'production' && keyId.startsWith('rzp_test_') && mode !== 'test') {
+      console.warn('[Razorpay] Warning: production server resolved a test key');
     }
 
     const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;

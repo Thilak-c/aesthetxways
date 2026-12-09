@@ -29,7 +29,7 @@ import toast from "react-hot-toast";
 
 const mainNavItems = [
   { href: "/website/orders", label: "Orders", icon: ShoppingCart },
-  { href: "/website/billing", label: "Billing Desk", icon: Receipt },
+  { href: "/website/billing/insight", label: "Billing", icon: Receipt },
   { href: "/website/add-product", label: "Add Product", icon: Package },
   { href: "/website/products", label: "All Products", icon: Package },
   { href: "/website/analytics", label: "Analytics", icon: BarChart2 },
@@ -52,7 +52,7 @@ export default function Sidebar({ defaultSmall = null }) {
   const [moreOpen, setMoreOpen] = useState(false);
 
   // Auto-collapse when on billing desk
-  const isBillingDesk = pathname === "/website/billing";
+  const isBillingDesk = pathname.startsWith("/website/billing/desk");
   const [isSmall, setIsSmall] = useState(defaultSmall !== null ? defaultSmall : isBillingDesk);
 
   useEffect(() => {
@@ -172,7 +172,9 @@ export default function Sidebar({ defaultSmall = null }) {
           <div className="space-y-0.5">
             {/* Main Navigation Items */}
             {mainNavItems.map((item) => {
-              const isActive = pathname === item.href;
+              const isActive =
+                pathname === item.href ||
+                (item.href === "/website/billing/insight" && pathname.startsWith("/website/billing"));
               const Icon = item.icon;
 
               if (isSmall) {

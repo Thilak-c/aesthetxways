@@ -7,7 +7,7 @@ export default function BillOfflineRedirect() {
   const router = useRouter();
 
   useEffect(() => {
-    router.replace('/website/billing');
+    router.replace('/website/billing/insight');
   }, [router]);
 
   return (

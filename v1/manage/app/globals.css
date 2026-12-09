@@ -2,7 +2,8 @@
 
 @font-face {
   font-family: 'Helvetica Now Text';
-  src: url('/Font/HelveticaNowText.woff2') format('woff2');
+  src: url('/font/HelveticaNowText.woff2') format('woff2'),
+       url('/Font/HelveticaNowText.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -10,7 +11,8 @@
 
 @font-face {
   font-family: 'Helvetica Now Text Medium';
-  src: url('/Font/HelveticaNowTextMedium.woff2') format('woff2');
+  src: url('/font/HelveticaNowTextMedium.woff2') format('woff2'),
+       url('/Font/HelveticaNowTextMedium.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -18,8 +20,18 @@
 
 @font-face {
   font-family: 'Helvetica Now Text Bold';
-  src: url('/Font/Bold.woff2') format('woff2');
+  src: url('/font/Bold.woff2') format('woff2'),
+       url('/Font/Bold.woff2') format('woff2');
   font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Lovelo Black';
+  src: url('/font/Lovelo Black.otf') format('opentype'),
+       url('/Font/Lovelo Black.otf') format('opentype');
+  font-weight: 900;
   font-style: normal;
   font-display: swap;
 }

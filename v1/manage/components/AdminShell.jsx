@@ -157,7 +157,7 @@ export default function AdminShell({ children, onNewProductClick }) {
   const navLinks = [
     { label: 'Orders', href: '/website/orders', icon: OrdersIcon },
     { label: 'Products', href: '/website/products', icon: ProductsIcon },
-    { label: 'Billing Desk', href: '/website/billing', icon: BillingIcon },
+    { label: 'Billing', href: '/website/billing/insight', icon: BillingIcon },
     { label: 'Analytics', href: '/website/analytics', icon: BarChart3 },
     { label: 'Settings', href: '/website/settings', icon: SettingsIcon },
   ];
@@ -165,14 +165,14 @@ export default function AdminShell({ children, onNewProductClick }) {
   const bottomNavItems = [
     { label: 'Orders', href: '/website/orders', icon: OrdersIcon },
     { label: 'Products', href: '/website/products', icon: ProductsIcon },
-    { label: 'Billing', href: '/website/billing', icon: BillingIcon },
+    { label: 'Billing', href: '/website/billing/insight', icon: BillingIcon },
     { label: 'Settings', href: '/website/settings', icon: SettingsIcon },
   ];
 
   const isItemActive = (href) => {
     if (href === '/website/orders') return pathname.includes('/orders');
     if (href === '/website/products') return pathname.includes('/products');
-    if (href === '/website/billing') return pathname.includes('/billing');
+    if (href.includes('/billing')) return pathname.includes('/billing');
     if (href === '/website/settings') return pathname.includes('/settings');
     return pathname === href;
   };
@@ -439,7 +439,8 @@ export default function AdminShell({ children, onNewProductClick }) {
   const getPageTitle = () => {
     if (pathname.includes('/orders')) return 'Orders';
     if (pathname.includes('/products')) return 'Products';
-    if (pathname.includes('/billing')) return 'Billing Desk';
+    if (pathname.includes('/billing/desk')) return 'Billing Desk';
+    if (pathname.includes('/billing')) return 'Billing Overview';
     if (pathname.includes('/analytics')) return 'Analytics';
     if (pathname.includes('/settings')) return 'Settings';
     return 'Aesthetx Ways Admin';

@@ -3,6 +3,7 @@ import { convexClient } from '@/lib/convex';
 import { getDb } from '@/lib/mongodb';
 import { createDelhiveryShipment } from '@/lib/delhivery';
 import { sendOrderConfirmationEmail } from '@/lib/email';
+import { getRazorpayConfig } from '@/lib/razorpay';
 import crypto from 'crypto';
 
 export async function POST(request) {
@@ -29,7 +30,7 @@ export async function POST(request) {
     // 1. Verify Razorpay payment signature for prepaid and partial COD orders
     if (!isFullCOD) {
       if (razorpayOrderId && razorpayPaymentId && razorpaySignature) {
-        const secret = process.env.RAZORPAY_KEY_SECRET;
+        const { keySecret: secret } = getRazorpayConfig();
         if (!secret) {
           return NextResponse.json({ success: false, message: 'Razorpay key secret not configured on server' }, { status: 500 });
         }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { getRazorpayConfig } from '../lib/razorpay.js';
 
 // 1. Tiered Shipping & Grand Total logic
 function calculateOrderTotals(cartItems) {
@@ -113,4 +114,53 @@ test('Auth token verification: matches timing-safe hash', () => {
 
   assert.equal(verifyAuthToken(token, email, secret), true);
   assert.equal(verifyAuthToken('invalid_token', email, secret), false);
+});
+
+test('getRazorpayConfig: uses test keys in development and live keys in production automatically', () => {
+  const savedEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    RAZORPAY_MODE: process.env.RAZORPAY_MODE,
+    RAZORPAY_LIVE_KEY_ID: process.env.RAZORPAY_LIVE_KEY_ID,
+    RAZORPAY_LIVE_KEY_SECRET: process.env.RAZORPAY_LIVE_KEY_SECRET,
+    RAZORPAY_TEST_KEY_ID: process.env.RAZORPAY_TEST_KEY_ID,
+    RAZORPAY_TEST_KEY_SECRET: process.env.RAZORPAY_TEST_KEY_SECRET,
+    RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
+    RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
+  };
+
+  try {
+    delete process.env.RAZORPAY_MODE;
+    process.env.RAZORPAY_LIVE_KEY_ID = 'rzp_live_ABC';
+    process.env.RAZORPAY_LIVE_KEY_SECRET = 'live_secret';
+    process.env.RAZORPAY_TEST_KEY_ID = 'rzp_test_XYZ';
+    process.env.RAZORPAY_TEST_KEY_SECRET = 'test_secret';
+    process.env.RAZORPAY_KEY_ID = 'rzp_live_ABC';
+    process.env.RAZORPAY_KEY_SECRET = 'live_secret';
+
+    process.env.NODE_ENV = 'development';
+    assert.deepEqual(getRazorpayConfig(), {
+      mode: 'test',
+      keyId: 'rzp_test_XYZ',
+      keySecret: 'test_secret',
+    });
+
+    process.env.NODE_ENV = 'production';
+    assert.deepEqual(getRazorpayConfig(), {
+      mode: 'live',
+      keyId: 'rzp_live_ABC',
+      keySecret: 'live_secret',
+    });
+
+    process.env.RAZORPAY_MODE = 'test';
+    assert.deepEqual(getRazorpayConfig(), {
+      mode: 'test',
+      keyId: 'rzp_test_XYZ',
+      keySecret: 'test_secret',
+    });
+  } finally {
+    for (const [key, val] of Object.entries(savedEnv)) {
+      if (val === undefined) delete process.env[key];
+      else process.env[key] = val;
+    }
+  }
 });

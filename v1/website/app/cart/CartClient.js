@@ -652,7 +652,7 @@ export default function CartClient({ initialStep = 'bag' }) {
 
       // 2. Configure and open Razorpay modal with full options (exact from Sonu)
       const options = {
-        key: orderData.keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_ToeynJ0XXfrtyp',
+        key: orderData.keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
         amount: orderData.amount || Math.round(chargeAmount * 100),
         currency: orderData.currency || 'INR',
         name: 'AESTHETX WAYS',
