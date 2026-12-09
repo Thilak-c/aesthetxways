@@ -274,9 +274,9 @@ export default function BillingInsightPage() {
   }, [dailyChart]);
 
   // Compute maximum value based on active/selected branch for optimal curve scaling.
-  // Minimum Y-axis ceiling is fixed to at least ₹1,00,000 (₹1.0L). If data exceeds ₹1L, it scales higher.
+  // Minimum Y-axis ceiling is fixed to at least ₹50,000 (₹50k). If data exceeds ₹50k, it scales higher.
   const chartMaxVal = useMemo(() => {
-    const MIN_AXIS_MAX = 100000; // Minimum ₹1,00,000 scale (₹0, ₹20k, ₹40k, ₹60k, ₹80k, ₹1.0L)
+    const MIN_AXIS_MAX = 50000; // Minimum ₹50,000 scale (₹0, ₹10k, ₹20k, ₹30k, ₹40k, ₹50k)
     if (!continuousDailyChart || continuousDailyChart.length === 0) return MIN_AXIS_MAX;
     let max = 0;
     continuousDailyChart.forEach((d) => {
@@ -298,7 +298,7 @@ export default function BillingInsightPage() {
 
     const rawStep = max / 5;
     const power = Math.pow(10, Math.floor(Math.log10(rawStep || 1)));
-    const niceStep = Math.max(20000, Math.ceil(rawStep / power) * power);
+    const niceStep = Math.max(10000, Math.ceil(rawStep / power) * power);
     return niceStep * 5;
   }, [continuousDailyChart, selectedBranch, visibleSeries]);
 
