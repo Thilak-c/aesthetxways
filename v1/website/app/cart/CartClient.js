@@ -143,6 +143,15 @@ export default function CartClient({ initialStep = 'bag' }) {
     );
   };
 
+  const isCartItemPreOrder = (item) => {
+    if (!item) return false;
+    const prod = getProductForCartItem(item);
+    if (prod) {
+      return Boolean(prod.inStock === false && prod.preOrderEnabled);
+    }
+    return Boolean(item.isPreOrder);
+  };
+
   const getAvailableSizesForItem = (item) => {
     if (!item) return ['OS'];
     const prod = getProductForCartItem(item);
@@ -222,7 +231,7 @@ export default function CartClient({ initialStep = 'bag' }) {
   const handleSelectNewSize = (newSize) => {
     if (!sizeModalItem) return;
     const prod = getProductForCartItem(sizeModalItem);
-    if (!sizeModalItem.isPreOrder && prod?.inStock !== false && prod?.sizeStock && typeof prod.sizeStock === 'object' && newSize in prod.sizeStock) {
+    if (!isCartItemPreOrder(sizeModalItem) && prod?.inStock !== false && prod?.sizeStock && typeof prod.sizeStock === 'object' && newSize in prod.sizeStock) {
       if (Number(prod.sizeStock[newSize] || 0) <= 0) {
         alert(`Size ${newSize} is currently out of stock.`);
         return;
@@ -467,10 +476,7 @@ export default function CartClient({ initialStep = 'bag' }) {
   );
   const shippingCharge = cartItems.length === 0 ? 0 : (subtotal > 2499 ? 129 : 79);
   const grandTotal = subtotal + shippingCharge;
-  const hasPreOrder = cartItems.some((item) => {
-    const matched = getProductForCartItem(item);
-    return Boolean(item?.isPreOrder || (matched?.inStock === false && matched?.preOrderEnabled));
-  });
+  const hasPreOrder = cartItems.some((item) => isCartItemPreOrder(item));
   const resolvedDeliveryEtd = hasPreOrder
     ? PRE_ORDER_DELIVERY_LABEL
     : isFutureDeliveryEtd(address.deliveryEtd)
@@ -655,11 +661,11 @@ export default function CartClient({ initialStep = 'bag' }) {
 
     // Verify stock for all non-pre-order items in bag before proceeding
     for (const item of cartItems) {
-      if (item.isPreOrder) continue;
+      if (isCartItemPreOrder(item)) continue;
       const prod = getProductForCartItem(item);
       if (prod) {
         if (prod.inStock === false) {
-          alert(`"${item.name}" is currently out of stock. Please remove it from your bag to proceed.`);
+          alert(`"${item.name}" is currently out of stock and not open for pre-order. Please remove it from your bag to proceed.`);
           return;
         }
         if (prod.sizeStock && typeof prod.sizeStock === 'object' && item.size in prod.sizeStock) {
@@ -846,7 +852,7 @@ export default function CartClient({ initialStep = 'bag' }) {
                   quantity: item.quantity || 1,
                   size: item.size || 'OS',
                   image: item.image || item.mainImage,
-                  ...(item.isPreOrder ? { isPreOrder: true } : {}),
+                  ...(isCartItemPreOrder(item) ? { isPreOrder: true } : {}),
                 })),
                 customerDetails: {
                   fullName: displayName,
@@ -894,9 +900,9 @@ export default function CartClient({ initialStep = 'bag' }) {
             razorpaySignature: response.razorpay_signature,
             items: cartItems.map((it) => ({
               ...it,
-              ...(it.isPreOrder || getProductForCartItem(it)?.inStock === false ? { isPreOrder: true } : {}),
+              ...(isCartItemPreOrder(it) ? { isPreOrder: true } : {}),
             })),
-            isPreOrder: cartItems.some((it) => Boolean(it.isPreOrder || getProductForCartItem(it)?.inStock === false)),
+            isPreOrder: cartItems.some((it) => isCartItemPreOrder(it)),
             subtotal,
             shippingFee: shippingCharge,
             totalAmount: grandTotal,
@@ -958,7 +964,7 @@ export default function CartClient({ initialStep = 'bag' }) {
   if (checkoutStep === 'confirmation' && confirmedOrder) {
     const isConfirmedPreOrder = Boolean(
       confirmedOrder.isPreOrder ||
-        confirmedOrder.items?.some((it) => it.isPreOrder || getProductForCartItem(it)?.inStock === false)
+        confirmedOrder.items?.some((it) => Boolean(it.isPreOrder || isCartItemPreOrder(it)))
     );
 
     return (
@@ -1058,7 +1064,7 @@ export default function CartClient({ initialStep = 'bag' }) {
             </p>
             <div className="space-y-3">
               {confirmedOrder.items?.map((item, idx) => {
-                const itemPreOrder = Boolean(item.isPreOrder || getProductForCartItem(item)?.inStock === false);
+                const itemPreOrder = Boolean(item.isPreOrder || isCartItemPreOrder(item));
                 return (
                   <div key={idx} className="flex items-center gap-3">
                     <div className="relative w-12 h-12 rounded shrink-0 overflow-hidden bg-[#f5f5f5]">
@@ -1995,9 +2001,7 @@ export default function CartClient({ initialStep = 'bag' }) {
           const prodId = item.productId || item.itemId || item.id || item._id;
           const prodUrl = prodId ? `/product/${prodId}` : null;
           const matchedCartProd = getProductForCartItem(item);
-          const isPreOrderActive = Boolean(
-            item.isPreOrder || (matchedCartProd?.inStock === false && matchedCartProd?.preOrderEnabled)
-          );
+          const isPreOrderActive = isCartItemPreOrder(item);
           const isSoldOutPreOrder = Boolean(isPreOrderActive || matchedCartProd?.inStock === false);
           const itemThumbContent = (
             <>
@@ -2682,7 +2686,7 @@ export default function CartClient({ initialStep = 'bag' }) {
           <div className="grid grid-cols-4 gap-2.5">
             {availableSizes.map((sz) => {
               const isCurrent = sizeModalItem?.size === sz;
-              const hasStock = sizeModalItem?.isPreOrder
+              const hasStock = isCartItemPreOrder(sizeModalItem)
                 ? true
                 : prod
                   ? (prod.inStock !== false && (prod.sizeStock && typeof prod.sizeStock === 'object' && sz in prod.sizeStock ? Number(prod.sizeStock[sz] || 0) > 0 : true))

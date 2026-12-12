@@ -127,6 +127,7 @@ export function updateItemSize(itemId, oldSize, newSize) {
           return {
             ...item,
             quantity: (item.quantity || 1) + (current[targetIdx].quantity || 1),
+            ...(item.isPreOrder || current[targetIdx].isPreOrder ? { isPreOrder: true } : {}),
           };
         }
         return item;
