@@ -2,8 +2,6 @@
 
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import AdminShell from '@/components/AdminShell';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   Plus,
   Search,
@@ -148,6 +146,7 @@ const INITIAL_EMPTY_FORM = {
     keywords: [],
   },
   hidden: false,
+  preOrderEnabled: false,
   featured: false,
 };
 
@@ -591,7 +590,6 @@ function ProductsContent() {
   const [activeDrawerTab, setActiveDrawerTab] = useState('general');
   const [saving, setSaving] = useState(false);
   const [customImageUrl, setCustomImageUrl] = useState('');
-  const [showUrlInput, setShowUrlInput] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const [metaTagInput, setMetaTagInput] = useState('');
   const [isCustomMetaTitle, setIsCustomMetaTitle] = useState(false);
@@ -969,6 +967,7 @@ function ProductsContent() {
           : (Array.isArray(prod.tags) ? prod.tags : []),
       },
       hidden: prod.hidden === true || prod.inStock === false,
+      preOrderEnabled: prod.preOrderEnabled === true,
       featured: prod.featured === true,
     });
     setIsModalOpen(true);
@@ -978,27 +977,57 @@ function ProductsContent() {
   const handleToggleHide = async (slug, currentHidden) => {
     try {
       const newHidden = !currentHidden;
-      const res = await fetch('/api/products', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, hidden: newHidden, inStock: !newHidden }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to update visibility');
-      }
-
+      const nextPreOrder = newHidden ? undefined : false;
       setProducts((prev) =>
         prev.map((p) =>
           p.slug === slug || p.id === slug
-            ? { ...p, hidden: newHidden, inStock: !newHidden }
+            ? {
+                ...p,
+                hidden: newHidden,
+                inStock: !newHidden,
+                ...(nextPreOrder === false ? { preOrderEnabled: false } : {}),
+              }
             : p
         )
       );
+
+      await fetch('/api/products', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          slug,
+          hidden: newHidden,
+          inStock: !newHidden,
+          ...(nextPreOrder === false ? { preOrderEnabled: false } : {}),
+        }),
+      });
       showToast(newHidden ? 'Product hidden from store' : 'Product visible in store');
     } catch (err) {
       console.error('Failed to toggle visibility:', err);
-      showToast(err.message || 'Failed to toggle visibility');
+      fetchProducts();
+    }
+  };
+
+  // 4b. Toggle Pre-Order on Inactive Product
+  const handleTogglePreOrder = async (slug, currentPreOrder) => {
+    try {
+      const nextPreOrder = !currentPreOrder;
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.slug === slug || p.id === slug
+            ? { ...p, preOrderEnabled: nextPreOrder }
+            : p
+        )
+      );
+
+      await fetch('/api/products', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug, preOrderEnabled: nextPreOrder }),
+      });
+      showToast(nextPreOrder ? 'Pre-order enabled for product' : 'Pre-order disabled');
+    } catch (err) {
+      console.error('Failed to toggle pre-order:', err);
       fetchProducts();
     }
   };
@@ -1006,27 +1035,22 @@ function ProductsContent() {
   // 12. Featured Single Product
   const handleToggleFeatured = async (slug, currentFeatured, e) => {
     if (e) e.stopPropagation();
+    const newFeatured = !currentFeatured;
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.slug === slug || p.id === slug ? { ...p, featured: newFeatured } : p
+      )
+    );
+
     try {
-      const newFeatured = !currentFeatured;
-      const res = await fetch('/api/products', {
+      await fetch('/api/products', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ slug, featured: newFeatured }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to update featured flag');
-      }
-
-      setProducts((prev) =>
-        prev.map((p) =>
-          p.slug === slug || p.id === slug ? { ...p, featured: newFeatured } : p
-        )
-      );
       showToast(newFeatured ? 'Marked as Featured' : 'Removed from Featured');
     } catch (err) {
       console.error('Failed to toggle featured:', err);
-      showToast(err.message || 'Failed to toggle featured');
       fetchProducts();
     }
   };
@@ -1079,20 +1103,14 @@ function ProductsContent() {
     if (!deleteTarget) return;
     const slug = deleteTarget.slug || deleteTarget.id;
     try {
-      const res = await fetch(`/api/products?slug=${encodeURIComponent(slug)}`, {
-        method: 'DELETE',
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to delete product from database');
-      }
-
       setProducts((prev) => prev.filter((p) => p.slug !== slug && p.id !== slug));
       setDeleteTarget(null);
+      await fetch(`/api/products?slug=${encodeURIComponent(slug)}`, {
+        method: 'DELETE',
+      });
       showToast('Product deleted');
     } catch (err) {
       console.error('Failed to delete product:', err);
-      showToast(err.message || 'Error deleting product');
       fetchProducts();
     }
   };
@@ -1145,20 +1163,14 @@ function ProductsContent() {
     if (!confirm(`Permanently delete ${selectedSlugs.length} selected products?`)) return;
     try {
       const slugsToDelete = [...selectedSlugs];
-      const res = await fetch(`/api/products?slugs=${encodeURIComponent(slugsToDelete.join(','))}`, {
-        method: 'DELETE',
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to delete products from database');
-      }
-
       setProducts((prev) => prev.filter((p) => !slugsToDelete.includes(p.slug || p.id)));
       setSelectedSlugs([]);
+      await fetch(`/api/products?slugs=${encodeURIComponent(slugsToDelete.join(','))}`, {
+        method: 'DELETE',
+      });
       showToast(`Deleted ${slugsToDelete.length} products`);
     } catch (err) {
       console.error('Bulk delete error:', err);
-      showToast(err.message || 'Error in bulk delete');
       fetchProducts();
     }
   };
@@ -1224,12 +1236,21 @@ function ProductsContent() {
 
     try {
       setSaving(true);
-      const cleanWeight = formData.weight !== '' && formData.weight !== undefined && formData.weight !== null
-        ? Number(formData.weight)
-        : 450;
+      const cleanGallery = Array.isArray(formData.gallery)
+        ? formData.gallery.filter((u) => u && typeof u === 'string')
+        : [];
+      const cleanImage = (formData.image && cleanGallery.includes(formData.image))
+        ? formData.image
+        : (cleanGallery[0] || formData.image || '');
+      const cleanWeight =
+        formData.weight !== '' && formData.weight !== undefined && formData.weight !== null
+          ? Number(formData.weight)
+          : 280;
 
       const payload = {
         ...formData,
+        image: cleanImage,
+        gallery: cleanGallery,
         weight: cleanWeight,
         shipping: {
           weight: cleanWeight,
@@ -1313,9 +1334,7 @@ function ProductsContent() {
     const formatted = clean.toUpperCase();
     setFormData((prev) => {
       const variants = Array.isArray(prev.variants) ? [...prev.variants] : [];
-      const existingIdx = variants.findIndex(
-        (v) => v.size.toLowerCase() === formatted.toLowerCase() || v.size.toLowerCase() === clean.toLowerCase()
-      );
+      const existingIdx = variants.findIndex((v) => v.size.toLowerCase() === formatted.toLowerCase() || v.size.toLowerCase() === clean.toLowerCase());
       if (existingIdx >= 0) {
         variants[existingIdx] = {
           ...variants[existingIdx],
@@ -1549,7 +1568,7 @@ function ProductsContent() {
         gallery: reordered,
       };
     });
-    setToastMessage('Primary cover updated');
+    showToast('Primary cover updated');
   };
 
   const moveGalleryImage = (index, direction) => {
@@ -1700,6 +1719,14 @@ function ProductsContent() {
 
   return (
     <>
+      {/* Toast */}
+      {toastMessage && (
+        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[130] bg-[#111111] text-white text-[13px] px-4 py-2 rounded-full border border-neutral-700 flex items-center gap-2 animate-toast pointer-events-none">
+          <Check className="w-4 h-4 text-emerald-400" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
       <div className="">
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row sm:items-center pb-5 px-2 pt-10 justify-between gap-4">
@@ -1740,9 +1767,110 @@ function ProductsContent() {
             <Search className="w-4 h-4 text-neutral-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none stroke-[1.75]" />
           </div>
 
-   
+          {/* 2. All types of products */}
+          <div className="relative min-w-[190px]">
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              className="w-full appearance-none h-11 pl-4 pr-9  border border-neutral-200 bg-white text-[13.5px] text-neutral-800 cursor-pointer outline-none focus:border-neutral-900 transition-colors"
+            >
+              <option value="all">All types of products</option>
+              {categoriesList.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+            <svg
+              className="w-2.5 h-2.5 text-neutral-500 fill-current absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              viewBox="0 0 10 6"
+            >
+              <path d="M0 0h10L5 6z" />
+            </svg>
+          </div>
 
-        
+          {/* 3. All statuses */}
+          <div className="relative min-w-[155px]">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="w-full appearance-none h-11 pl-4 pr-9  border border-neutral-200 bg-white text-[13.5px] text-neutral-800 cursor-pointer outline-none focus:border-neutral-900 transition-colors"
+            >
+              <option value="all">All statuses</option>
+              <option value="in_stock">In stock</option>
+              <option value="out_of_stock">Out of stock</option>
+              <option value="visible">Visible</option>
+              <option value="hidden">Hidden</option>
+            </select>
+            <svg
+              className="w-2.5 h-2.5 text-neutral-500 fill-current absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              viewBox="0 0 10 6"
+            >
+              <path d="M0 0h10L5 6z" />
+            </svg>
+          </div>
+
+          {/* Sort Dropdown */}
+          <div className="relative sm:ml-auto min-w-[145px]">
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="w-full appearance-none h-11 pl-4 pr-8  border border-neutral-200 bg-white text-[13px] font-medium text-neutral-700 cursor-pointer outline-none focus:border-neutral-900 transition-colors"
+            >
+              <option value="newest">Sort: Newest</option>
+              <option value="oldest">Sort: Oldest</option>
+              <option value="name_asc">Sort: Name (A-Z)</option>
+              <option value="price_asc">Sort: Price (Low-High)</option>
+              <option value="price_desc">Sort: Price (High-Low)</option>
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-neutral-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+        </div>
+
+        {/* 10. Smooth Bulk Action Bar (Flat border-driven design) */}
+        <div className={`grid-collapse ${selectedSlugs.length > 0 ? 'grid-collapse-open' : 'grid-collapse-closed'}`}>
+          <div className="grid-collapse-inner">
+            <div className="bg-white border border-neutral-300 text-neutral-900 px-4 py-2.5  flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-[13px] font-medium">
+                <span className="px-2 py-0.5 rounded-full bg-neutral-100 border border-neutral-200 text-neutral-700 text-[11px]">
+                  {selectedSlugs.length}
+                </span>
+                <span>Selected</span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleBulkVisibility(false)}
+                  className="px-3 py-1 rounded-full border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-[12px] font-medium text-neutral-800 cursor-pointer transition-all duration-150 ease-out active:scale-95"
+                >
+                  Show in Store
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleBulkVisibility(true)}
+                  className="px-3 py-1 rounded-full border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-[12px] font-medium text-neutral-800 cursor-pointer transition-all duration-150 ease-out active:scale-95"
+                >
+                  Hide
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBulkDelete}
+                  className="px-3 py-1 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[12px] font-medium text-rose-700 cursor-pointer transition-all duration-150 ease-out active:scale-95"
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSlugs([])}
+                  className="p-1 rounded-full hover:bg-neutral-100 text-neutral-400 hover:text-black cursor-pointer ml-1 transition-colors duration-150"
+                  title="Clear selection"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Product Table (Clean border-driven grid matching reference) */}
@@ -1788,62 +1916,6 @@ function ProductsContent() {
           </div>
         ) : filteredAndSortedProducts.length > 0 ? (
           <div className="bg-white rounded-lg border border-neutral-200 overflow-hidden shadow-none transition-all duration-200">
-            {/* Bulk Action Bar - Shown when items are selected (Matching screenshot) */}
-            <AnimatePresence>
-              {selectedSlugs.length > 0 && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.15, ease: 'easeOut' }}
-                  className="overflow-hidden border-b border-neutral-200 bg-white"
-                >
-                  <div className="flex items-center gap-3.5 px-4 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <span className="w-6.5 h-6.5 rounded-full border border-[#e5e5e5] bg-[#fafafa] flex items-center justify-center text-[12px] font-medium text-[#111111] tabular-nums">
-                        {selectedSlugs.length}
-                      </span>
-                      <span className="text-[13.5px] font-medium text-[#111111]">
-                        Selected
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleBulkVisibility(false)}
-                        className="px-4 py-1.5 rounded-full border border-[#e5e5e5] bg-white hover:bg-neutral-50 text-[13px] font-medium text-[#111111] cursor-pointer transition-colors"
-                      >
-                        Show in Store
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleBulkVisibility(true)}
-                        className="px-4 py-1.5 rounded-full border border-[#e5e5e5] bg-white hover:bg-neutral-50 text-[13px] font-medium text-[#111111] cursor-pointer transition-colors"
-                      >
-                        Hide
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleBulkDelete}
-                        className="px-4 py-1.5 rounded-full border border-[#fecdd3] bg-[#fff1f2] hover:bg-[#ffe4e6] text-[13px] font-medium text-[#be123c] cursor-pointer transition-colors"
-                      >
-                        Delete
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedSlugs([])}
-                        className="p-1 rounded-full hover:bg-neutral-100 text-neutral-400 hover:text-[#111111] cursor-pointer transition-colors ml-0.5"
-                        title="Clear selection"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -1950,6 +2022,7 @@ function ProductsContent() {
                     const slug = prod.slug || prod.id;
                     const isSelected = selectedSlugs.includes(slug);
                     const isHidden = prod.hidden === true || prod.inStock === false;
+                    const isPreOrder = Boolean(prod.preOrderEnabled);
                     const sku = prod.sku || `SKU-${(slug || '').slice(0, 5).toUpperCase()}`;
                     const priceFormatted = `₹${(prod.priceNumber || 0).toLocaleString('en-IN')}`;
                     const totalStock = Array.isArray(prod.variants) && prod.variants.length > 0
@@ -2114,65 +2187,130 @@ function ProductsContent() {
 
                         {/* Status */}
                         <td className="py-3.5 px-4 border-r border-neutral-200 whitespace-nowrap">
-                          {!isHidden ? (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-medium text-emerald-600 bg-emerald-50 border border-emerald-200/80">
-                              Active
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-medium text-rose-600 bg-rose-50 border border-rose-200/80">
-                              Inactive
-                            </span>
-                          )}
+                          <div className="flex flex-col items-start">
+                            {!isHidden ? (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-medium text-emerald-600 bg-emerald-50 border border-emerald-200/80">
+                                Active
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-medium text-rose-600 bg-rose-50 border border-rose-200/80">
+                                Inactive
+                              </span>
+                            )}
+                            <div
+                              aria-hidden={!isHidden}
+                              className={`grid transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                isHidden
+                                  ? 'grid-rows-[1fr] opacity-100 mt-1.5 translate-y-0'
+                                  : 'grid-rows-[0fr] opacity-0 mt-0 -translate-y-1 pointer-events-none'
+                              }`}
+                            >
+                              <div className="min-h-0 overflow-hidden">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border transition-colors duration-200 ${
+                                    isPreOrder
+                                      ? 'text-amber-700 bg-amber-50 border-amber-200/90'
+                                      : 'text-neutral-500 bg-neutral-100 border-neutral-200/80'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                                      isPreOrder ? 'bg-amber-500' : 'bg-neutral-400'
+                                    }`}
+                                  />
+                                  Pre-order
+                                </span>
+                              </div>
+                            </div>
+                          </div>
                         </td>
 
                         {/* Actions */}
                         <td className="py-3.5 px-4 whitespace-nowrap text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            {/* Toggle Active / Inactive switch */}
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={!isHidden}
-                              onClick={() => handleToggleHide(slug, isHidden)}
-                              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer border ${!isHidden ? 'bg-[#111111] border-neutral-900' : 'bg-neutral-200 border-neutral-300'
-                                }`}
-                              title={!isHidden ? 'Deactivate product' : 'Activate product'}
-                            >
-                              <span
-                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${!isHidden ? 'translate-x-4.5' : 'translate-x-0.5'
+                          <div className="flex flex-col items-end">
+                            <div className="flex items-center justify-end gap-2">
+                              {/* Toggle Active / Inactive switch */}
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={!isHidden}
+                                onClick={() => handleToggleHide(slug, isHidden)}
+                                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer border ${!isHidden ? 'bg-[#111111] border-neutral-900' : 'bg-neutral-200 border-neutral-300'
                                   }`}
-                              />
-                            </button>
+                                title={!isHidden ? 'Deactivate product' : 'Activate product'}
+                              >
+                                <span
+                                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${!isHidden ? 'translate-x-4.5' : 'translate-x-0.5'
+                                    }`}
+                                />
+                              </button>
 
-                            {/* Edit */}
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(prod)}
-                              className="p-1.5 rounded-md hover:bg-neutral-100 text-neutral-500 hover:text-black transition-colors cursor-pointer"
-                              title="Edit product"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
+                              {/* Edit */}
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(prod)}
+                                className="p-1.5 rounded-md hover:bg-neutral-100 text-neutral-500 hover:text-black transition-colors cursor-pointer"
+                                title="Edit product"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
 
-                            {/* Duplicate */}
-                            <button
-                              type="button"
-                              onClick={(e) => handleDuplicateProduct(prod, e)}
-                              className="p-1.5 rounded-md hover:bg-neutral-100 text-neutral-500 hover:text-black transition-colors cursor-pointer"
-                              title="Duplicate product"
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                            </button>
+                              {/* Duplicate */}
+                              <button
+                                type="button"
+                                onClick={(e) => handleDuplicateProduct(prod, e)}
+                                className="p-1.5 rounded-md hover:bg-neutral-100 text-neutral-500 hover:text-black transition-colors cursor-pointer"
+                                title="Duplicate product"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
 
-                            {/* Delete */}
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(prod)}
-                              className="p-1.5 rounded-md hover:bg-rose-50 text-neutral-400 hover:text-rose-600 transition-colors cursor-pointer"
-                              title="Delete product"
+                              {/* Delete */}
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(prod)}
+                                className="p-1.5 rounded-md hover:bg-rose-50 text-neutral-400 hover:text-rose-600 transition-colors cursor-pointer"
+                                title="Delete product"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <div
+                              aria-hidden={!isHidden}
+                              className={`grid transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                isHidden
+                                  ? 'grid-rows-[1fr] opacity-100 mt-2 translate-y-0'
+                                  : 'grid-rows-[0fr] opacity-0 mt-0 -translate-y-1 pointer-events-none'
+                              }`}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                              <div className="min-h-0 overflow-hidden">
+                                <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-neutral-100">
+                                  <span className="text-[11px] font-medium text-neutral-600">
+                                    Pre-order
+                                  </span>
+                                  <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={isPreOrder}
+                                    disabled={!isHidden}
+                                    onClick={() => handleTogglePreOrder(slug, isPreOrder)}
+                                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer border ${
+                                      isPreOrder
+                                        ? 'bg-[#111111] border-neutral-900'
+                                        : 'bg-neutral-200 border-neutral-300'
+                                    }`}
+                                    title={isPreOrder ? 'Turn off pre-order' : 'Turn on pre-order'}
+                                  >
+                                    <span
+                                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform duration-200 ${
+                                        isPreOrder ? 'translate-x-4.5' : 'translate-x-0.5'
+                                      }`}
+                                    />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
                           </div>
                         </td>
                       </tr>
@@ -2207,62 +2345,52 @@ function ProductsContent() {
       </div>
 
       {/* 3. 6-TAB SLIDE-OVER DRAWER (ALL 9 MODULES) */}
-      <AnimatePresence>
-        {isModalOpen && (
-          <div className="fixed inset-0 z-50 overflow-hidden flex justify-end">
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.24, ease: 'easeOut' }}
-              className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
-              onClick={() => setIsModalOpen(false)}
-            />
+      {isModalOpen && (
+        <div className="fixed inset-0 z-[120] overflow-hidden flex justify-end">
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 bg-black/60 transition-opacity duration-300 backdrop-blur-[2px]"
+            onClick={() => setIsModalOpen(false)}
+          />
 
-            {/* Slide-over Drawer Panel */}
-            <motion.div
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', damping: 28, stiffness: 280 }}
-              className="relative w-full max-w-3xl lg:max-w-4xl bg-white h-full border-l border-[#e5e5e5] flex flex-col z-10 shadow-2xl"
-            >
-         
-            {/* 6-Tab Navigation Bar & Fixed Square Close Button */}
-            <div className="relative flex items-center justify-between border-b border-[#e5e5e5] bg-white shrink-0">
-              <div className="flex items-center px-4 overflow-x-auto scrollbar-none flex-1 min-w-0">
-                {DRAWER_TABS.map((tab) => {
-                  const isActive = activeDrawerTab === tab.id;
-                  const hasMissing = requiredIssues.some((issue) => issue.tab === tab.id);
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setActiveDrawerTab(tab.id)}
-                      className={`flex items-center gap-2 px-3.5 py-3 text-[13px] font-medium whitespace-nowrap border-b-2 transition-colors cursor-pointer ${isActive
-                          ? 'border-[#111111] text-[#111111] font-semibold'
-                          : 'border-transparent text-[#707072] hover:text-[#111111]'
-                        }`}
-                      style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
+          {/* Slide-over Drawer Panel */}
+          <div className="relative w-full max-w-3xl lg:max-w-4xl bg-white h-full border-l border-[#e5e5e5] flex flex-col z-10 shadow-2xl animate-drawer-right">
+            {/* Drawer Header */}
+            <div className="px-4 sm:px-6 py-3.5 sm:py-4.5 border-b border-[#e5e5e5] bg-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-full   flex items-center justify-center shrink-0">
+                  <Sliders className="w-4 h-4 text-[#111111]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3
+                      className="text-[18px] sm:text-[19px] font-bold text-[#111111] truncate tracking-tight"
+                      style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
                     >
-                      <span>{tab.label}</span>
-                      {hasMissing && (
-                        <span
-                          title="Contains required fields that must be filled"
-                          className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"
-                        />
-                      )}
-                    </button>
-                  );
-                })}
+                      {modalMode === 'create' ? 'Add Product' : 'Edit Product'}
+                    </h3>
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium capitalize ${formData.role === 'bundle'
+                          ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                          : formData.role === 'accessory'
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : '  text-[#111111]'
+                        }`}
+                    >
+                      {formData.role === 'bundle' ? 'Bundle' : formData.role === 'accessory' ? 'Accessory' : 'Standard'}
+                    </span>
+                  </div>
+                  {formData.sku && (
+                    <p className="text-[11.5px] text-[#707072] mt-0.5 truncate">
+                      SKU: {formData.sku}
+                    </p>
+                  )}
+                </div>
               </div>
-
-              {/* Fixed Square Close Button at Top Right Corner */}
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="w-[49px] h-[49px] flex items-center justify-center text-[#111111] hover:bg-neutral-100 hover:opacity-70 transition-all cursor-pointer bg-white"
+                className="p-1.5 text-[#111111] hover:opacity-60 transition-opacity cursor-pointer"
                 aria-label="Close drawer"
               >
                 <svg
@@ -2279,6 +2407,34 @@ function ProductsContent() {
                   />
                 </svg>
               </button>
+            </div>
+
+            {/* 6-Tab Navigation Bar */}
+            <div className="flex items-center border-b border-[#e5e5e5] bg-white px-4 overflow-x-auto shrink-0 scrollbar-none">
+              {DRAWER_TABS.map((tab) => {
+                const isActive = activeDrawerTab === tab.id;
+                const hasMissing = requiredIssues.some((issue) => issue.tab === tab.id);
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveDrawerTab(tab.id)}
+                    className={`flex items-center gap-2 px-3.5 py-3 text-[13px] font-medium whitespace-nowrap border-b-2 transition-colors cursor-pointer ${isActive
+                        ? 'border-[#111111] text-[#111111] font-semibold'
+                        : 'border-transparent text-[#707072] hover:text-[#111111]'
+                      }`}
+                    style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
+                  >
+                    <span>{tab.label}</span>
+                    {hasMissing && (
+                      <span
+                        title="Contains required fields that must be filled"
+                        className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"
+                      />
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Drawer Body - Form */}
@@ -2362,7 +2518,7 @@ function ProductsContent() {
                           },
                         }));
                       }}
-                      placeholder="e.g. Oversized Heavyweight Tee"
+                      placeholder="e.g. Fear Full Sleeve Acid Wash"
                     />
 
                     {/* Slug & SKU */}
@@ -2403,14 +2559,14 @@ function ProductsContent() {
                         addLabel="Add Category"
                       />
                       <FloatingSelect
-                        label="Style / Sport"
+                        label="Sport"
                         required
                         value={formData.sport || ''}
                         options={sportsList}
                         onSelect={(val) => setFormData({ ...formData, sport: val })}
                         onAddOption={handleAddSport}
                         onRemoveOption={handleRemoveSport}
-                        addLabel="Add Style"
+                        addLabel="Add Sport"
                       />
                     </div>
 
@@ -2503,88 +2659,204 @@ function ProductsContent() {
                       }}
                     />
                   </div>
-                )}
-
-                {/* ===================== TAB 02: MEDIA ===================== */}
+                )}                {/* ===================== TAB 02: MEDIA ===================== */}
                 {activeDrawerTab === 'media' && (
-                  <div className="space-y-5">
-                    {/* 1. COMPACT COLOR TOOLBAR */}
-                    <div className="rounded-2xl border border-[#e5e5e5] bg-white p-3.5 sm:p-4 shadow-xs">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          {/* Active Color Preview Circle */}
-                          <div
-                            className="w-9 h-9 rounded-full border border-black/10 shadow-inner shrink-0 flex items-center justify-center transition-all"
-                            style={{ backgroundColor: formData.colorHex || '#111111' }}
-                          >
-                            {formData.colorHex?.toLowerCase() === '#ffffff' && (
-                              <span className="w-1.5 h-1.5 rounded-full bg-neutral-300" />
-                            )}
-                          </div>
+                  <div className="space-y-6">
+                    {/* Multi-Image Upload Area */}
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <span
+                          className="text-[13px] font-medium text-[#111111]"
+                          style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                        >
+                          Upload Product Photos
+                        </span>
+                        <span className="text-[11.5px] text-[#707072]">
+                          Batch upload supported
+                        </span>
+                      </div>
 
-                          {/* Color Tone Name Input */}
-                          <div className="flex-1 min-w-0">
-                            <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#707072] leading-none mb-1">
-                              Product Color Tone *
-                            </span>
-                            <input
-                              type="text"
-                              value={formData.color || ''}
-                              onChange={(e) => setFormData((prev) => ({ ...prev, color: e.target.value }))}
-                              placeholder="e.g. Vintage Black, Faded Grey, Cobalt Blue"
-                              className="w-full text-[14px] font-medium text-[#111111] placeholder-neutral-400 bg-transparent outline-none p-0"
-                              style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
+                      <div
+                        onDragOver={handleDragOver}
+                        onDragLeave={handleDragLeave}
+                        onDrop={handleDrop}
+                        onClick={() => !isUploading && fileInputRef.current?.click()}
+                        className={`relative border-2 border-dashed rounded-[12px] p-6 text-center cursor-pointer transition-all duration-200 ${isDragging
+                            ? 'border-[#111111] bg-neutral-100 scale-[1.005]'
+                            : 'border-[#d4d4d4] hover:border-[#111111] bg-[#fafafa] hover: '
+                          }`}
+                      >
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          multiple
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            if (e.target.files && e.target.files.length > 0) {
+                              handleFileUpload(e.target.files);
+                            }
+                          }}
+                        />
+
+                        {isUploading ? (
+                          <div className="flex flex-col items-center justify-center py-4">
+                            <Loader2 className="w-8 h-8 text-[#111111] animate-spin mb-3" />
+                            <p
+                              className="text-[14px] font-medium text-[#111111]"
+                              style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                            >
+                              Converting & Optimizing to WebP...
+                            </p>
+                            <p className="text-[12px] text-[#707072] mt-1">
+                              Please wait while your product images are processed
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col items-center justify-center py-3">
+                            <div className="w-12 h-12 rounded-full bg-white border border-[#e5e5e5] flex items-center justify-center mb-3 shadow-xs">
+                              <UploadCloud className="w-6 h-6 text-[#111111]" />
+                            </div>
+                            <p
+                              className="text-[14px] font-medium text-[#111111]"
+                              style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                            >
+                              Click to upload or drag & drop images
+                            </p>
+                            <p className="text-[12px] text-[#707072] mt-1">
+                              Upload multiple images at once • Any format (JPG, PNG, HEIC, WebP) • Auto-converted to WebP
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Active Cover Preview */}
+                    <div>
+                      <span
+                        className="block text-[13px] font-medium text-[#111111] mb-2"
+                        style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                      >
+                        Primary Cover Image *
+                      </span>
+                      {formData.image ? (
+                        <div className="p-3.5 rounded-[12px] border border-[#e5e5e5] bg-[#fafafa] flex items-center gap-4">
+                          <div className="w-20 h-20 rounded-[8px] border border-[#e5e5e5] bg-white p-1 overflow-hidden shrink-0 flex items-center justify-center">
+                            <img
+                              src={formData.image}
+                              alt="Cover"
+                              className="w-full h-full object-contain"
                             />
                           </div>
+                          <div className="min-w-0 flex-1">
+                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#111111] text-white mb-1">
+                              Current Cover
+                            </span>
+                            <p className="text-[11px] text-[#707072] truncate">
+                              {formData.image}
+                            </p>
+                          </div>
                         </div>
+                      ) : (
+                        <div className="p-4 rounded-[12px] border border-dashed border-[#e5e5e5] bg-[#fafafa] flex items-center gap-3 text-[#707072]">
+                          <div className="w-10 h-10 rounded-[8px] bg-white border border-[#e5e5e5] flex items-center justify-center shrink-0">
+                            <ImageIcon className="w-5 h-5 text-neutral-400" />
+                          </div>
+                          <div>
+                            <p className="text-[13px] font-medium text-[#111111]">No cover image uploaded yet (Required)</p>
+                            <p className="text-[11.5px] text-[#707072]">Upload images above or select &quot;Set Cover&quot; on an image in your gallery.</p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
 
-                        {/* Swatches & Custom Picker Row */}
-                        <div className="flex items-center gap-2 overflow-x-auto py-1 shrink-0 scrollbar-none">
-                          {PRESET_COLORS.map((c) => {
-                            const isSelected =
-                              (formData.colorHex && formData.colorHex.toLowerCase() === c.hex.toLowerCase()) ||
-                              (formData.color && formData.color.toLowerCase() === c.name.toLowerCase());
+                    {/* Product Primary Colorway / Color Dots (Matching User Reference) */}
+                    <div className="p-4 rounded-[12px] border border-[#e5e5e5] bg-white space-y-3.5 shadow-xs">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span
+                            className="block text-[13px] font-medium text-[#111111]"
+                            style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                          >
+                            Product Color *
+                          </span>
+                          <span className="text-[11.5px] text-[#707072]">
+                            Select the primary product color tone (Only one color at a time)
+                          </span>
+                        </div>
+                        {formData.color && (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-medium   text-[#111111] border border-[#e5e5e5]">
+                            <span
+                              className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/10"
+                              style={{ backgroundColor: formData.colorHex || '#111111' }}
+                            />
+                            <span>{formData.color}</span>
+                          </span>
+                        )}
+                      </div>
 
-                            return (
-                              <button
-                                key={c.id}
-                                type="button"
-                                onClick={() => {
-                                  setFormData((prev) => ({
-                                    ...prev,
-                                    color: c.name,
-                                    colorHex: c.hex,
-                                  }));
-                                }}
-                                title={c.name}
-                                className={`w-7 h-7 rounded-full transition-all flex items-center justify-center shrink-0 cursor-pointer ${
-                                  c.border ? 'border border-[#d4d4d4]' : ''
-                                } ${
-                                  isSelected
-                                    ? 'ring-2 ring-offset-2 ring-[#111111] scale-110'
-                                    : 'hover:scale-105 hover:ring-1 hover:ring-neutral-300'
+                      {/* Color Dots Row (Matching User Reference Image) */}
+                      <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                        {PRESET_COLORS.map((c) => {
+                          const isSelected =
+                            (formData.colorHex && formData.colorHex.toLowerCase() === c.hex.toLowerCase()) ||
+                            (formData.color && formData.color.toLowerCase() === c.name.toLowerCase());
+
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => {
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  color: c.name,
+                                  colorHex: c.hex,
+                                }));
+                              }}
+                              title={c.name}
+                              className={`group relative flex items-center justify-center cursor-pointer transition-all duration-150 ${isSelected ? 'scale-110' : 'hover:scale-105'
                                 }`}
+                            >
+                              <div
+                                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-all flex items-center justify-center shadow-xs ${c.border ? 'border border-[#d4d4d4]' : ''
+                                  } ${isSelected
+                                    ? 'ring-2 ring-offset-2 ring-[#111111]'
+                                    : 'hover:ring-2 hover:ring-offset-1 hover:ring-neutral-300'
+                                  }`}
                                 style={{ backgroundColor: c.hex }}
                               >
                                 {isSelected && (
-                                  <Check
-                                    className={`w-3.5 h-3.5 ${
-                                      c.hex === '#ffffff' || c.hex === '#e8dec8' ? 'text-[#111111]' : 'text-white'
-                                    }`}
-                                  />
+                                  <svg
+                                    className={`w-3.5 h-3.5 ${c.hex === '#ffffff' || c.hex === '#e8dec8' ? 'text-[#111111]' : 'text-white'
+                                      }`}
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="3.5"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  >
+                                    <polyline points="20 6 9 17 4 12" />
+                                  </svg>
                                 )}
-                              </button>
-                            );
-                          })}
+                              </div>
+                            </button>
+                          );
+                        })}
 
-                          {/* Custom Color Dot */}
-                          <label
-                            title="Choose Custom Color"
-                            className={`w-7 h-7 rounded-full border border-dashed border-[#8d8d8d] hover:border-[#111111] bg-neutral-50 flex items-center justify-center shrink-0 cursor-pointer transition-all ${
-                              formData.colorHex && !PRESET_COLORS.some((p) => p.hex.toLowerCase() === formData.colorHex.toLowerCase())
-                                ? 'ring-2 ring-offset-2 ring-[#111111] scale-110'
-                                : 'hover:scale-105'
+                        {/* Custom Color Dot Picker */}
+                        <label
+                          title="Custom Color"
+                          className={`group relative flex items-center justify-center cursor-pointer transition-all ${formData.colorHex && !PRESET_COLORS.some((p) => p.hex.toLowerCase() === formData.colorHex.toLowerCase())
+                              ? 'scale-110'
+                              : 'hover:scale-105'
                             }`}
+                        >
+                          <div
+                            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-dashed border-[#8d8d8d] hover:border-[#111111] bg-[#fafafa] flex items-center justify-center transition-all ${formData.colorHex && !PRESET_COLORS.some((p) => p.hex.toLowerCase() === formData.colorHex.toLowerCase())
+                                ? 'ring-2 ring-offset-2 ring-[#111111]'
+                                : ''
+                              }`}
                             style={
                               formData.colorHex && !PRESET_COLORS.some((p) => p.hex.toLowerCase() === formData.colorHex.toLowerCase())
                                 ? { backgroundColor: formData.colorHex, borderStyle: 'solid' }
@@ -2592,432 +2864,370 @@ function ProductsContent() {
                             }
                           >
                             {formData.colorHex && !PRESET_COLORS.some((p) => p.hex.toLowerCase() === formData.colorHex.toLowerCase()) ? (
-                              <Check className="w-3.5 h-3.5 text-white drop-shadow" />
+                              <svg
+                                className="w-3.5 h-3.5 text-white drop-shadow"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="3.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
                             ) : (
-                              <Plus className="w-3.5 h-3.5 text-neutral-500" />
+                              <span className="text-[16px] text-[#707072] group-hover:text-[#111111] leading-none">+</span>
                             )}
-                            <input
-                              type="color"
-                              value={formData.colorHex || '#111111'}
-                              onChange={(e) => {
-                                const hex = e.target.value;
-                                setFormData((prev) => ({
-                                  ...prev,
-                                  colorHex: hex,
-                                  color: prev.color || 'Custom Tone',
-                                }));
-                              }}
-                              className="sr-only"
-                            />
-                          </label>
-                        </div>
+                          </div>
+                          <input
+                            type="color"
+                            value={formData.colorHex || '#111111'}
+                            onChange={(e) => {
+                              const hex = e.target.value;
+                              setFormData((prev) => ({
+                                ...prev,
+                                colorHex: hex,
+                                color: prev.color || 'Custom Tone',
+                              }));
+                            }}
+                            className="sr-only"
+                          />
+                        </label>
                       </div>
+
+                      {/* Color Name Customization */}
+                      <FloatingInput
+                        compact
+                        label="Color Name / Tone Label"
+                        value={formData.color || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData((prev) => ({
+                            ...prev,
+                            color: val,
+                          }));
+                        }}
+                        placeholder="e.g. Vibrant Green, Charcoal Grey, Pure White"
+                        helper="Displayed on product listing cards and detail page"
+                      />
                     </div>
 
-                    {/* 2. MEDIA GALLERY SECTION HEADER */}
-                    <div className="space-y-3">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h4
-                              className="text-[14px] font-semibold text-[#111111]"
-                              style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
-                            >
-                              Product Visual Media
-                            </h4>
-                            <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-neutral-100 text-neutral-600">
-                              {formData.gallery?.length || 0} photo{formData.gallery?.length === 1 ? '' : 's'}
-                            </span>
-                          </div>
-                          <p className="text-[12px] text-[#707072] mt-0.5">
-                            The first photo is automatically used as the storefront primary cover.
-                          </p>
-                        </div>
-
-                        {/* Action Buttons: Paste URL & Upload Photos */}
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setShowUrlInput(!showUrlInput)}
-                            className={`px-3 py-1.5 rounded-full border text-[12.5px] font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
-                              showUrlInput
-                                ? 'border-[#111111] bg-neutral-100 text-[#111111]'
-                                : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400'
-                            }`}
-                          >
-                            <LinkIcon className="w-3.5 h-3.5" />
-                            <span>Paste URL</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => !isUploading && fileInputRef.current?.click()}
-                            className="px-3.5 py-1.5 rounded-full bg-[#111111] hover:bg-black text-white text-[12.5px] font-medium transition-all flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
-                          >
-                            <UploadCloud className="w-3.5 h-3.5" />
-                            <span>Upload Photos</span>
-                          </button>
-                        </div>
+                    {/* Gallery Images List & Reordering */}
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <span
+                          className="text-[13px] font-medium text-[#111111]"
+                          style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                        >
+                          Gallery Images ({formData.gallery?.length || 0})
+                        </span>
+                        <span className="text-[11.5px] text-[#707072]">
+                          Reorder or set any as primary cover
+                        </span>
                       </div>
 
-                      {/* Hidden File Input */}
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        multiple
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          if (e.target.files && e.target.files.length > 0) {
-                            handleFileUpload(e.target.files);
-                          }
-                        }}
-                      />
-
-                      {/* Inline URL Adder Bar (Toggled on "Paste URL") */}
-                      {showUrlInput && (
-                        <div className="p-3 rounded-xl border border-neutral-200 bg-[#fafafa] flex items-center gap-2">
-                          <input
-                            type="url"
-                            value={customImageUrl}
-                            onChange={(e) => setCustomImageUrl(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && customImageUrl.trim()) {
-                                e.preventDefault();
-                                addGalleryImage(customImageUrl);
-                                setShowUrlInput(false);
-                              }
-                            }}
-                            placeholder="Paste direct image link (https://... or /api/uploads/...)"
-                            className="flex-1 bg-white border border-neutral-300 rounded-lg px-3 py-2 text-[13px] text-[#111111] placeholder-neutral-400 outline-none focus:border-[#111111]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (customImageUrl.trim()) {
-                                addGalleryImage(customImageUrl);
-                                setShowUrlInput(false);
-                              }
-                            }}
-                            disabled={!customImageUrl.trim()}
-                            className="px-4 py-2 rounded-lg bg-[#111111] text-white text-[13px] font-medium disabled:opacity-40 hover:bg-black transition-all cursor-pointer"
-                          >
-                            Add
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setShowUrlInput(false)}
-                            className="p-2 rounded-lg text-neutral-400 hover:text-neutral-700 hover:bg-neutral-200 transition-colors cursor-pointer"
-                            title="Close"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
+                      {(!formData.gallery || formData.gallery.length === 0) ? (
+                        <div className="p-8 rounded-[12px] border border-dashed border-[#e5e5e5] bg-[#fafafa] text-center">
+                          <ImageIcon className="w-8 h-8 text-neutral-400 mx-auto mb-2" />
+                          <p className="text-[13px] font-medium text-[#111111]">No images in gallery</p>
+                          <p className="text-[12px] text-[#707072] mt-0.5">Upload product photos above to build your product gallery.</p>
                         </div>
-                      )}
-
-                      {/* 3. MEDIA GRID / DROPZONE */}
-                      {isUploading && (
-                        <div className="p-10 rounded-2xl border-2 border-dashed border-[#111111] bg-neutral-50/60 flex flex-col items-center justify-center text-center">
-                          <Loader2 className="w-8 h-8 text-[#111111] animate-spin mb-3" />
-                          <p className="text-[14px] font-medium text-[#111111]">
-                            Uploading & optimizing photos...
-                          </p>
-                          <p className="text-[12px] text-neutral-400 mt-0.5">
-                            Auto-converting to high-speed WebP
-                          </p>
-                        </div>
-                      )}
-
-                      {!isUploading && (!formData.gallery || formData.gallery.length === 0) && (
-                        <div
-                          onDragOver={handleDragOver}
-                          onDragLeave={handleDragLeave}
-                          onDrop={handleDrop}
-                          onClick={() => fileInputRef.current?.click()}
-                          className={`relative border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all duration-200 ${
-                            isDragging
-                              ? 'border-[#111111] bg-neutral-100 scale-[1.005]'
-                              : 'border-[#d4d4d4] hover:border-[#111111] bg-[#fafafa] hover:bg-neutral-50'
-                          }`}
-                        >
-                          <div className="w-14 h-14 rounded-2xl bg-white border border-[#e5e5e5] shadow-xs flex items-center justify-center mx-auto mb-3.5">
-                            <UploadCloud className="w-7 h-7 text-[#111111]" />
-                          </div>
-                          <p className="text-[15px] font-semibold text-[#111111]">
-                            Drop product photos here, or click to browse
-                          </p>
-                          <p className="text-[12.5px] text-[#707072] mt-1 max-w-md mx-auto">
-                            Upload high-resolution shots from any angle. Supports JPG, PNG, WebP, HEIC (Batch selection enabled).
-                          </p>
-                          <span className="inline-block mt-4 px-4 py-1.5 rounded-full bg-white border border-neutral-300 text-neutral-800 text-[12.5px] font-medium shadow-xs">
-                            Browse files from computer
-                          </span>
-                        </div>
-                      )}
-
-                      {!isUploading && formData.gallery && formData.gallery.length > 0 && (
-                        <div
-                          onDragOver={handleDragOver}
-                          onDragLeave={handleDragLeave}
-                          onDrop={handleDrop}
-                          className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 transition-all ${
-                            isDragging ? 'ring-2 ring-[#111111] rounded-2xl p-2 bg-neutral-100/50' : ''
-                          }`}
-                        >
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                           {formData.gallery.map((url, idx) => {
-                            const isCover = idx === 0 || formData.image === url;
+                            const isCover = formData.image === url;
                             return (
                               <div
                                 key={`${url}-${idx}`}
-                                className={`group relative rounded-2xl border overflow-hidden bg-white shadow-xs transition-all duration-200 ${
-                                  isCover
-                                    ? 'border-[#111111] ring-2 ring-[#111111] shadow-md'
-                                    : 'border-[#e5e5e5] hover:border-neutral-400 hover:shadow-sm'
-                                }`}
+                                className={`relative rounded-[12px] border p-2 flex flex-col items-center bg-white ${isCover ? 'border-[#111111] ring-1 ring-[#111111]' : 'border-[#e5e5e5]'
+                                  }`}
                               >
-                                {/* Photo Aspect Container */}
-                                <div className="w-full aspect-[4/5] bg-neutral-50/70 p-2 flex items-center justify-center overflow-hidden">
+                                <div className="w-full h-28 rounded-[8px] bg-[#fafafa] flex items-center justify-center overflow-hidden mb-2">
                                   <img
                                     src={url}
-                                    alt={`Product photo ${idx + 1}`}
-                                    className="w-full h-full object-contain transition-transform duration-200 group-hover:scale-105"
+                                    alt={`Gallery ${idx + 1}`}
+                                    className="w-full h-full object-contain"
                                   />
                                 </div>
 
-                                {/* Cover Badge on Slot 0 / Active Cover */}
-                                {isCover ? (
-                                  <div className="absolute top-2.5 left-2.5 flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#111111] text-white text-[10.5px] font-bold tracking-wide shadow-sm">
-                                    <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                                    <span>COVER</span>
-                                  </div>
-                                ) : (
-                                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-white/90 backdrop-blur-xs text-neutral-600 border border-neutral-200/80 text-[10.5px] font-bold">
-                                    #{idx + 1}
+                                {isCover && (
+                                  <span className="absolute top-3 left-3 px-2 py-0.5 rounded text-[10px] font-semibold bg-[#111111] text-white">
+                                    Cover
                                   </span>
                                 )}
 
-                                {/* Hover / Active Actions Overlay */}
-                                <div className="absolute inset-0 bg-black/40 backdrop-blur-[1px] opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-2.5">
-                                  {/* Top Row: Star / Set as cover + Delete */}
-                                  <div className="flex items-center justify-between">
-                                    {!isCover ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => setCoverImage(url)}
-                                        title="Set as Primary Cover"
-                                        className="px-2.5 py-1 rounded-full bg-white/90 hover:bg-white text-[#111111] text-[11px] font-semibold flex items-center gap-1 shadow-sm transition-transform active:scale-95 cursor-pointer"
-                                      >
-                                        <Star className="w-3 h-3" />
-                                        <span>Set Cover</span>
-                                      </button>
-                                    ) : (
-                                      <div />
-                                    )}
-
-                                    <button
-                                      type="button"
-                                      onClick={() => removeGalleryImage(url)}
-                                      title="Delete Photo"
-                                      className="w-7 h-7 rounded-full bg-white/90 hover:bg-rose-50 hover:text-rose-600 text-neutral-700 flex items-center justify-center transition-colors cursor-pointer shadow-sm"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-
-                                  {/* Bottom Row: Reorder Arrows */}
-                                  <div className="flex items-center justify-center gap-2">
+                                <div className="w-full flex items-center justify-between pt-1.5 border-t border-[#f0f0f0]">
+                                  <div className="flex items-center gap-1">
                                     <button
                                       type="button"
                                       disabled={idx === 0}
                                       onClick={() => moveGalleryImage(idx, -1)}
-                                      title="Move Left / Forward"
-                                      className="px-2 py-1 rounded-lg bg-white/90 hover:bg-white text-[#111111] disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer shadow-xs flex items-center gap-1 text-[11px] font-medium"
+                                      title="Move Left"
+                                      className="p-1 rounded hover:bg-neutral-100 text-[#111111] disabled:opacity-30 cursor-pointer"
                                     >
-                                      <ArrowLeft className="w-3 h-3" />
-                                      <span>Move</span>
+                                      <ArrowLeft className="w-3.5 h-3.5" />
                                     </button>
                                     <button
                                       type="button"
                                       disabled={idx === formData.gallery.length - 1}
                                       onClick={() => moveGalleryImage(idx, 1)}
-                                      title="Move Right / Backward"
-                                      className="px-2 py-1 rounded-lg bg-white/90 hover:bg-white text-[#111111] disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer shadow-xs flex items-center gap-1 text-[11px] font-medium"
+                                      title="Move Right"
+                                      className="p-1 rounded hover:bg-neutral-100 text-[#111111] disabled:opacity-30 cursor-pointer"
                                     >
-                                      <span>Move</span>
-                                      <ArrowRight className="w-3 h-3" />
+                                      <ArrowRight className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+
+                                  <div className="flex items-center gap-1">
+                                    {!isCover && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCoverImage(url)}
+                                        className="text-[11.5px] font-medium text-[#111111] px-2 py-0.5 rounded hover:bg-neutral-100 cursor-pointer"
+                                      >
+                                        Set Cover
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => removeGalleryImage(url)}
+                                      className="p-1 rounded text-[#707072] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                      title="Delete Image"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
                                     </button>
                                   </div>
                                 </div>
                               </div>
                             );
                           })}
+                        </div>
+                      )}
+                    </div>
 
-                          {/* Persistent '+ Add More' Tile at the End */}
-                          <div
-                            onClick={() => fileInputRef.current?.click()}
-                            className="aspect-[4/5] rounded-2xl border-2 border-dashed border-[#d4d4d4] hover:border-[#111111] bg-neutral-50/50 hover:bg-neutral-100/60 flex flex-col items-center justify-center text-center p-4 cursor-pointer transition-all group"
-                          >
-                            <div className="w-10 h-10 rounded-full bg-white border border-neutral-200 flex items-center justify-center mb-2 shadow-2xs group-hover:scale-110 transition-transform">
-                              <Plus className="w-5 h-5 text-neutral-700" />
-                            </div>
-                            <span className="text-[12.5px] font-semibold text-[#111111]">
-                              Add Photo
+                    {/* Add Image via Custom URL */}
+                    <div className="p-4 rounded-[12px] border border-[#e5e5e5] bg-[#fafafa] space-y-3">
+                      <span
+                        className="block text-[13px] font-medium text-[#111111]"
+                        style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                      >
+                        Or Add Image via External URL
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <FloatingInput
+                          label="Image URL"
+                          value={customImageUrl}
+                          onChange={(e) => setCustomImageUrl(e.target.value)}
+                          placeholder="e.g. https://... or /api/uploads/..."
+                        />
+                        <button
+                          type="button"
+                          onClick={() => addGalleryImage(customImageUrl)}
+                          disabled={!customImageUrl.trim()}
+                          className={`h-[52px] sm:h-[54px] px-6 rounded-[8px] text-[14px] font-medium transition-all shrink-0 cursor-pointer ${customImageUrl.trim()
+                              ? 'bg-[#111111] hover:bg-black text-white active:scale-[0.99]'
+                              : 'bg-[#e5e5e5] text-[#707072] cursor-not-allowed'
+                            }`}
+                          style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                        >
+                          Add URL
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* ===================== TAB 03: PRICING ===================== */}
+                {activeDrawerTab === 'pricing' && (
+                  <div className="space-y-6">
+                    {/* Live Financial Cards */}
+                    {(() => {
+                      const selling = Number(formData.priceNumber || 0);
+                      const cost = Number(formData.costPrice || 0);
+                      const mrp = Number(formData.originalPrice || 0);
+                      const profit = selling - cost;
+                      const marginPercent = selling > 0 && cost > 0 ? Math.round((profit / selling) * 100) : null;
+
+                      return (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                          <div className="p-4 rounded-[12px] border border-[#e5e5e5] bg-white">
+                            <span className="text-[11.5px] font-medium text-[#707072] block mb-1">
+                              Selling Price
                             </span>
-                            <span className="text-[10.5px] text-neutral-400 mt-0.5">
-                              Click or drop here
+                            <span className="text-[18px] font-bold text-[#111111]">
+                              ₹{selling.toLocaleString('en-IN')}
                             </span>
                           </div>
+
+                          <div className="p-4 rounded-[12px] border border-[#e5e5e5] bg-white">
+                            <span className="text-[11.5px] font-medium text-[#707072] block mb-1">
+                              MRP / List Price
+                            </span>
+                            <span className="text-[18px] font-bold text-[#111111]">
+                              {mrp > 0 ? `₹${mrp.toLocaleString('en-IN')}` : '—'}
+                            </span>
+                          </div>
+
+                          <div className="p-4 rounded-[12px] border border-[#e5e5e5] bg-white">
+                            <span className="text-[11.5px] font-medium text-[#707072] block mb-1">
+                              Gross Profit
+                            </span>
+                            <span
+                              className={`text-[18px] font-bold ${cost > 0 && profit < 0
+                                  ? 'text-rose-600'
+                                  : 'text-emerald-700'
+                                }`}
+                            >
+                              {cost > 0 ? `₹${profit.toLocaleString('en-IN')}` : '—'}
+                            </span>
+                          </div>
+
+                          <div className="p-4 rounded-[12px] border border-[#e5e5e5] bg-white">
+                            <span className="text-[11.5px] font-medium text-[#707072] block mb-1">
+                              Profit Margin
+                            </span>
+                            {marginPercent !== null ? (
+                              <span
+                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[13px] font-bold ${marginPercent >= 45
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : marginPercent >= 20
+                                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  }`}
+                              >
+                                {marginPercent}%
+                              </span>
+                            ) : (
+                              <span className="text-[14px] text-[#707072]">Set Cost</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Inputs with Notched Floating Labels */}
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                        <FloatingInput
+                          label="Cost Price"
+                          type="number"
+                          min="0"
+                          prefix="₹"
+                          value={formData.costPrice || ''}
+                          onChange={(e) =>
+                            setFormData({ ...formData, costPrice: e.target.value })
+                          }
+                          helper="Procurement cost"
+                        />
+
+                        <FloatingInput
+                          label="Selling Price"
+                          required
+                          type="number"
+                          min="1"
+                          prefix="₹"
+                          value={formData.priceNumber}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              priceNumber: e.target.value,
+                              basePrice: e.target.value,
+                            })
+                          }
+                          helper="Customer checkout price"
+                        />
+
+                        <FloatingInput
+                          label="Original Price / MRP"
+                          type="number"
+                          min="0"
+                          prefix="₹"
+                          value={formData.originalPrice || ''}
+                          onChange={(e) =>
+                            setFormData({ ...formData, originalPrice: e.target.value })
+                          }
+                          helper="For compare-at strikethrough"
+                        />
+                      </div>
+
+                      {formData.originalPrice && Number(formData.originalPrice) < Number(formData.priceNumber) && (
+                        <div className="p-3.5 rounded-[10px] bg-rose-50 border border-rose-200 flex items-center gap-2.5 text-rose-700 text-[13px]">
+                          <AlertTriangle className="w-4 h-4 shrink-0" />
+                          <span>Original Price / MRP cannot be less than Selling Price.</span>
                         </div>
                       )}
                     </div>
                   </div>
                 )}
 
-                {/* ===================== TAB 03: PRICING ===================== */}
-                {activeDrawerTab === 'pricing' && (() => {
-                  const selling = Number(formData.priceNumber || 0);
-                  const cost = Number(formData.costPrice || 0);
-                  const mrp = Number(formData.originalPrice || 0);
-                  const profit = selling - cost;
-                  const marginPercent = selling > 0 && cost > 0 ? Math.round((profit / selling) * 100) : null;
-                  const discountPercent = mrp > selling && mrp > 0 ? Math.round(((mrp - selling) / mrp) * 100) : 0;
-                  const isMrpInvalid = mrp > 0 && mrp < selling;
-
-                  const applyDiscountPreset = (percent) => {
-                    if (mrp > 0) {
-                      const discounted = Math.round(mrp * (1 - percent / 100));
-                      setFormData((prev) => ({
-                        ...prev,
-                        priceNumber: discounted,
-                        basePrice: discounted,
-                      }));
-                    }
-                  };
-
-                  const applyMarkupPreset = (multiplier) => {
-                    if (cost > 0) {
-                      const markedUp = Math.round(cost * multiplier);
-                      setFormData((prev) => ({
-                        ...prev,
-                        priceNumber: markedUp,
-                        basePrice: markedUp,
-                      }));
-                    }
-                  };
-
-                  return (
-                    <div className="space-y-5">
-                      {/* 1. TOP LIVE FINANCIAL METRICS STRIP */}
-                     
-
-                      {/* 2. MAIN PRICING INPUTS CARD */}
-                      <div className=" space-y-4">
-                        <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
-                          <div>
-                            <h4
-                              className="text-[14px] font-semibold text-[#111111]"
-                              style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
-                            >
-                              Price Configuration
-                            </h4>
-                           
-                          </div>
-                         
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-1">
-                          {/* Cost Price */}
-                          <FloatingInput
-                            label="Cost Price (Unit Cost)"
-                            type="number"
-                            min="0"
-                            prefix="₹"
-                            value={formData.costPrice || ''}
-                            onChange={(e) =>
-                              setFormData({ ...formData, costPrice: e.target.value })
-                            }
-                            helper="Procurement / production cost"
-                          />
-
-                          {/* Selling Price */}
-                          <FloatingInput
-                            label="Selling Price (Checkout) *"
-                            required
-                            type="number"
-                            min="1"
-                            prefix="₹"
-                            value={formData.priceNumber}
-                            onChange={(e) =>
-                              setFormData({
-                                ...formData,
-                                priceNumber: e.target.value,
-                                basePrice: e.target.value,
-                              })
-                            }
-                            helper="Price customer actually pays"
-                          />
-
-                          {/* Original Price / MRP */}
-                          <FloatingInput
-                            label="Original MRP (Compare-at)"
-                            type="number"
-                            min="0"
-                            prefix="₹"
-                            value={formData.originalPrice || ''}
-                            onChange={(e) =>
-                              setFormData({ ...formData, originalPrice: e.target.value })
-                            }
-                            helper="Shown with strikethrough"
-                          />
-                        </div>
-
-                        {/* Error Alert if MRP < Selling */}
-                        {isMrpInvalid && (
-                          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center gap-2.5 text-rose-700 text-[13px]">
-                            <AlertTriangle className="w-4 h-4 shrink-0" />
-                            <span>Original MRP (₹{mrp}) cannot be less than Selling Price (₹{selling}).</span>
-                          </div>
-                        )}
-                      </div>
-
-                    
-                    </div>
-                  );
-                })()}
-
                 {/* ===================== TAB 04: VARIANTS & STOCK ===================== */}
                 {activeDrawerTab === 'variants' && (
-                  <div className="space-y-4">
-                    {/* Inventory Overview & Bulk Quick Actions */}
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="space-y-6">
+                    {/* Variant Overview & Bulk Actions */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-[12px] border border-[#e5e5e5] bg-[#fafafa]">
                       <div>
-                        <span className="text-[11px] font-semibold text-[#707072] uppercase tracking-wider block">
-                          Total Available Inventory
-                        </span>
-                        <div className="flex items-baseline gap-2 mt-0.5">
-                          <span className="text-[20px] font-bold text-[#111111] tabular-nums tracking-tight">
+                        <span className="text-[12px] text-[#707072] block">Total Inventory Stock</span>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-[19px] font-bold text-[#111111]">
                             {formData.variants?.reduce(
                               (sum, v) => sum + (v.active !== false ? Number(v.stock || 0) : 0),
                               0
-                            ).toLocaleString('en-IN')}{' '}
-                            <span className="text-[13px] font-normal text-[#707072]">units</span>
+                            )}{' '}
+                            pairs
                           </span>
-                          <span className="text-[12px] text-[#707072]">
-                            • {formData.variants?.filter((v) => v.active !== false).length} active sizes
+                          <span className="text-[12.5px] text-[#707072]">
+                            across {formData.variants?.filter((v) => v.active !== false).length} sizes
                           </span>
                         </div>
                       </div>
 
-                    
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[12px] text-[#707072] mr-1">Bulk:</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleAllSizes(true)}
+                          className="px-3 py-1.5 rounded-full border border-[#8d8d8d] bg-white hover:border-[#111111] text-[12px] font-medium text-[#111111] cursor-pointer transition-colors"
+                        >
+                          Select All Sizes
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleAllSizes(false)}
+                          className="px-3 py-1.5 rounded-full border border-[#8d8d8d] bg-white hover:border-[#111111] text-[12px] font-medium text-[#707072] hover:text-[#111111] cursor-pointer transition-colors"
+                        >
+                          Deselect All
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => fillAllStock(10)}
+                          className="px-3 py-1.5 rounded-full border border-[#8d8d8d] bg-white hover:border-[#111111] text-[12px] font-medium text-[#111111] cursor-pointer transition-colors"
+                        >
+                          All 10
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => fillAllStock(20)}
+                          className="px-3 py-1.5 rounded-full border border-[#8d8d8d] bg-white hover:border-[#111111] text-[12px] font-medium text-[#111111] cursor-pointer transition-colors"
+                        >
+                          All 20
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => fillAllStock(0)}
+                          className="px-3 py-1.5 rounded-full border border-neutral-300 bg-white hover:bg-neutral-50 text-[12px] font-medium text-neutral-600 cursor-pointer transition-colors"
+                        >
+                          Clear
+                        </button>
+                      </div>
                     </div>
 
-                    {/* Add Custom Size Toolbar */}
-                    <div className="flex items-center justify-between gap-3  bg-white">
-                      <div className="flex items-center gap-2 flex-1 max-w-sm">
-                        <span className="text-[11.5px] font-medium text-[#707072] shrink-0">
+                    {/* Quick Add Custom Size & Standard Chips */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-neutral-50 rounded-[10px] border border-neutral-200">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[12px] font-semibold text-neutral-800 uppercase tracking-wider">
                           Add Size:
                         </span>
-                        <div className="flex items-center gap-1.5 flex-1">
+                        <div className="flex items-center gap-1.5">
                           <input
                             type="text"
                             value={newSizeInput}
@@ -3028,43 +3238,42 @@ function ProductsContent() {
                                 handleAddNewSize();
                               }
                             }}
-                            placeholder="e.g. S, M, L, XL, 32..."
-                            className="h-8 px-2.5 rounded-md border border-[#e5e5e5] bg-[#fafafa] text-[12px] text-[#111111] placeholder:text-[#8d8d8d] focus:bg-white focus:outline-none focus:border-[#111111] w-full transition-colors"
+                            placeholder="e.g. M, XL, Free Size"
+                            className="h-8 px-3 rounded-lg border border-neutral-300 bg-white text-[12.5px] text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-black w-36"
                           />
                           <button
                             type="button"
                             onClick={handleAddNewSize}
-                            className="h-8 px-3 rounded-md bg-[#111111] hover:bg-black text-white text-[11.5px] font-medium flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                            className="h-8 px-3 rounded-lg bg-[#111111] hover:bg-black text-white text-[12px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             Add
                           </button>
                         </div>
                       </div>
-                      <span className="text-[11px] text-[#707072] hidden sm:inline">
-                        Toggle inactive to hide sizes from storefront dropdowns
-                      </span>
+
+
                     </div>
 
                     {/* Size Variants Table */}
-                    <div className="border border-[#e5e5e5] overflow-x-auto bg-white">
-                      <table className="w-full text-left text-[12.5px] min-w-[640px]">
+                    <div className="rounded-[12px] border border-[#e5e5e5] overflow-x-auto bg-white shadow-sm">
+                      <table className="w-full text-left text-[13px] min-w-[680px]">
                         <colgroup>
                           <col className="w-[44px]" />
-                          <col className="w-[110px]" />
+                          <col className="w-[120px]" />
                           <col className="w-[28%]" />
                           <col className="w-[18%]" />
-                          <col className="w-[32%]" />
+                          <col className="w-[34%]" />
                           <col className="w-[44px]" />
                         </colgroup>
-                        <thead className="bg-[#fafafa] border-b border-[#e5e5e5] text-[10.5px] uppercase tracking-wider text-[#707072] font-semibold">
+                        <thead className="bg-[#fafafa] border-b border-[#e5e5e5] text-[11px] uppercase tracking-wider text-[#707072] font-semibold">
                           <tr>
-                            <th className="py-2.5 px-2 text-center">Active</th>
-                            <th className="py-2.5 px-3">Size</th>
-                            <th className="py-2.5 px-3">Variant SKU</th>
-                            <th className="py-2.5 px-3">Stock Units</th>
-                            <th className="py-2.5 px-3">Price Override</th>
-                            <th className="py-2.5 px-2 text-center"></th>
+                            <th className="py-3 px-1 text-center w-[44px]">Active</th>
+                            <th className="py-3 px-3 w-[120px] whitespace-nowrap">Size</th>
+                            <th className="py-3 px-3">Variant SKU</th>
+                            <th className="py-3 px-3">Stock</th>
+                            <th className="py-3 px-3">Price Override</th>
+                            <th className="py-3 px-2 text-center w-[44px]"></th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#e5e5e5]">
@@ -3079,22 +3288,23 @@ function ProductsContent() {
                             return (
                               <tr
                                 key={`${v.size}-${idx}`}
-                                className={`transition-colors ${!isActive ? 'bg-[#fafafa]/80 opacity-50' : 'hover:bg-[#fafafa]/60'}`}
+                                className={`transition-colors ${!isActive ? 'bg-[#fafafa]/80 opacity-60' : 'hover:bg-[#fafafa]/50'
+                                  }`}
                               >
-                                <td className="py-2.5 px-0 text-center align-top pt-3.5">
+                                <td className="py-3.5 px-1 text-center align-top pt-3.5 w-[44px]">
                                   <div
                                     onClick={() => updateVariant(idx, 'active', !isActive)}
                                     className="flex justify-center cursor-pointer"
                                   >
                                     <div
-                                      className={`w-4.5 h-4.5 rounded-[4px] flex items-center justify-center transition-colors ${isActive
+                                      className={`w-5 h-5 rounded-[4px] flex items-center justify-center transition-colors ${isActive
                                           ? 'bg-[#111111] text-white border border-[#111111]'
-                                          : 'bg-white border border-[#8d8d8d] hover:border-[#111111]'
+                                          : 'bg-white border-2 border-[#8d8d8d] hover:border-[#111111]'
                                         }`}
                                     >
                                       {isActive && (
                                         <svg
-                                          className="w-3 h-3"
+                                          className="w-3.5 h-3.5"
                                           viewBox="0 0 24 24"
                                           fill="none"
                                           stroke="currentColor"
@@ -3108,17 +3318,18 @@ function ProductsContent() {
                                     </div>
                                   </div>
                                 </td>
-                                <td className="py-2.5 px-1 align-top pt-2.5">
+                                <td className="py-3.5 px-3 align-top pt-3 w-[120px]">
                                   <input
                                     type="text"
                                     value={v.size}
                                     disabled={!isActive}
                                     onChange={(e) => updateVariant(idx, 'size', e.target.value)}
-                                    className="w-full font-bold text-[#111111] text-[13px] bg-transparent border-b border-transparent hover:border-[#e5e5e5] focus:border-[#111111] focus:outline-none py-1 transition-colors disabled:opacity-60"
+                                    className="w-full min-w-[70px] font-bold text-[#111111] text-[13.5px] bg-transparent border-b border-transparent hover:border-neutral-300 focus:border-black focus:outline-none py-1 transition-colors disabled:opacity-60"
+                                    style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
                                     title="Edit size label"
                                   />
                                 </td>
-                                <td className="py-2.5 px-1 align-top">
+                                <td className="py-3.5 px-3 align-top">
                                   <FloatingInput
                                     compact
                                     label="Variant SKU"
@@ -3129,7 +3340,7 @@ function ProductsContent() {
                                     placeholder={isActive && formData.sku ? `${formData.sku}-${v.size.replace(/\s+/g, '')}` : 'SKU'}
                                   />
                                 </td>
-                                <td className="py-2.5 px-1 align-top">
+                                <td className="py-3.5 px-3 align-top">
                                   <FloatingInput
                                     compact
                                     label="Stock"
@@ -3141,7 +3352,7 @@ function ProductsContent() {
                                     onChange={(e) => updateVariant(idx, 'stock', e.target.value === '' ? '' : Number(e.target.value))}
                                   />
                                 </td>
-                                <td className="py-2.5 px-1 align-top">
+                                <td className="py-3.5 px-3 align-top">
                                   <div>
                                     <FloatingInput
                                       compact
@@ -3155,36 +3366,36 @@ function ProductsContent() {
                                       onChange={(e) => updateVariant(idx, 'priceOverride', e.target.value)}
                                       placeholder={basePrice > 0 ? String(basePrice) : 'Default'}
                                     />
-                                    <div className="mt-1 px-0.5 min-h-[16px] flex items-center">
+                                    <div className="mt-1 px-0.5 min-h-[18px] flex items-center">
                                       {hasOverride ? (
                                         diff > 0 ? (
-                                          <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-emerald-700 tabular-nums">
+                                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium text-emerald-700">
                                             <span>+₹{diff.toLocaleString('en-IN')}</span>
-                                            <span className="text-[9.5px] text-emerald-600">({pctDiff}% above base)</span>
+                                            <span className="text-[9.5px] text-emerald-600/80">({pctDiff}% higher)</span>
                                           </span>
                                         ) : diff < 0 ? (
-                                          <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-rose-700 tabular-nums">
+                                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium text-rose-700">
                                             <span>-₹{Math.abs(diff).toLocaleString('en-IN')}</span>
-                                            <span className="text-[9.5px] text-rose-600">({pctDiff}% below base)</span>
+                                            <span className="text-[9.5px] text-rose-600/80">({pctDiff}% lower)</span>
                                           </span>
                                         ) : (
-                                          <span className="text-[10.5px] text-[#707072]">
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-neutral-100 text-neutral-600 border border-neutral-200">
                                             = Same as base (₹{basePrice.toLocaleString('en-IN')})
                                           </span>
                                         )
                                       ) : (
-                                        <span className="text-[10.5px] text-[#707072] select-none tabular-nums">
+                                        <span className="text-[11px] text-[#707072] font-normal select-none">
                                           Default: {basePrice > 0 ? `₹${basePrice.toLocaleString('en-IN')}` : 'Base selling price'}
                                         </span>
                                       )}
                                     </div>
                                   </div>
                                 </td>
-                                <td className="py-2.5 px-2 text-center align-top pt-3.5">
+                                <td className="py-3.5 px-2 text-center align-top pt-4">
                                   <button
                                     type="button"
                                     onClick={() => handleRemoveVariant(idx)}
-                                    className="p-1 rounded text-neutral-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                    className="p-1.5 rounded-md hover:bg-rose-50 text-neutral-400 hover:text-rose-600 transition-colors cursor-pointer"
                                     title="Delete this size variant"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -3807,7 +4018,7 @@ function ProductsContent() {
 
                 {/* ===================== TAB 06: SHIPPING & SEO ===================== */}
                 {activeDrawerTab === 'shipping_seo' && (
-                  <div className="space-y-3">
+                  <div className="space-y-6">
                     {/* Store Visibility */}
                     <div>
                       <span
@@ -3817,7 +4028,7 @@ function ProductsContent() {
                         Store Visibility
                       </span>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="  bg-white">
+                        <div className="p-4 rounded-[12px] border border-[#e5e5e5] bg-white">
                           <LoginStyleCheckbox
                             title="Active in Storefront"
                             subtitle="Visible to customers on the website"
@@ -3828,7 +4039,7 @@ function ProductsContent() {
                           />
                         </div>
 
-                        <div className="  bg-white">
+                        <div className="p-4 rounded-[12px] border border-[#e5e5e5] bg-white">
                           <LoginStyleCheckbox
                             title="Homepage Featured"
                             subtitle="Highlight in top hero carousels"
@@ -3858,7 +4069,7 @@ function ProductsContent() {
                           onChange={(e) =>
                             setFormData({ ...formData, weight: e.target.value === '' ? '' : Number(e.target.value) })
                           }
-                         
+                          helper="Standard apparel: ~280g"
                         />
 
                         <FloatingSelect
@@ -3887,7 +4098,9 @@ function ProductsContent() {
                             Auto-filled from Product Name & Description by default. Edit anytime to customize.
                           </span>
                         </div>
-                   
+                        <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                          Crawler Ready
+                        </span>
                       </div>
 
                       {/* Meta Title */}
@@ -3909,8 +4122,8 @@ function ProductsContent() {
                               Reset to Product Name
                             </button>
                           ) : (
-                            <span >
-                            
+                            <span className="text-[10.5px] text-neutral-500 bg-neutral-100 px-2 py-0.5 rounded-full">
+                              Synced with Product Name
                             </span>
                           )}
                         </div>
@@ -3947,8 +4160,8 @@ function ProductsContent() {
                               Reset to Product Description
                             </button>
                           ) : (
-                            <span >
-                             
+                            <span className="text-[10.5px] text-neutral-500 bg-neutral-100 px-2 py-0.5 rounded-full">
+                              Synced with Product Description
                             </span>
                           )}
                         </div>
@@ -4039,12 +4252,12 @@ function ProductsContent() {
                             </span>
                           </div>
                           <h4 className="text-[15px] font-medium text-[#1a0dab] hover:underline cursor-pointer leading-snug truncate">
-                            {formData.seo?.metaTitle || formData.name || 'Streetwear Apparel'} | Aesthetx Ways
+                            {formData.seo?.metaTitle || formData.name || 'Oversized Streetwear'} | Aesthetx Ways
                           </h4>
                           <p className="text-[12.5px] text-[#4d5156] line-clamp-2 leading-relaxed">
                             {formData.seo?.metaDescription ||
                               formData.description ||
-                              'Premium heavyweight streetwear apparel, baggy fits, and timeless everyday comfort by Aesthetx Ways.'}
+                              'Heavyweight 240GSM pure cotton streetwear designed with an elevated boxy silhouette and premium finish.'}
                           </p>
                         </div>
                       </div>
@@ -4141,76 +4354,63 @@ function ProductsContent() {
                 </div>
               </div>
             </form>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {/* 9. SAFE DELETION / ARCHIVE CONFIRMATION MODAL */}
-      <AnimatePresence>
-        {deleteTarget && (
-          <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="fixed inset-0 bg-black/40 backdrop-blur-[2px]"
-              onClick={() => setDeleteTarget(null)}
-            />
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[120] overflow-hidden flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-black/40 animate-modal-backdrop backdrop-blur-[2px]"
+            onClick={() => setDeleteTarget(null)}
+          />
 
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              transition={{ duration: 0.2, ease: 'easeOut' }}
-              className="relative w-full max-w-[440px] bg-white rounded-2xl border border-neutral-200 p-6 z-10 space-y-4"
-            >
-              <div className="w-10 h-10 rounded-full bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
-                <Trash2 className="w-5 h-5" />
-              </div>
+          <div className="relative w-full max-w-[440px] bg-white rounded-2xl border border-neutral-200 p-6 z-10 space-y-4 animate-modal-content">
+            <div className="w-10 h-10 rounded-full bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
+              <Trash2 className="w-5 h-5" />
+            </div>
 
-              <div>
-                <h3 className="text-[17px] font-bold text-[#111111]">
-                  Delete &quot;{deleteTarget.name}&quot;?
-                </h3>
-                <p className="text-[12.5px] text-neutral-500 mt-1 leading-relaxed">
-                  Permanent deletion removes this product from the catalog. Orders and sales metrics will still be preserved.
-                </p>
-              </div>
+            <div>
+              <h3 className="text-[17px] font-bold text-[#111111]">
+                Delete &quot;{deleteTarget.name}&quot;?
+              </h3>
+              <p className="text-[12.5px] text-neutral-500 mt-1 leading-relaxed">
+                Permanent deletion removes this product from the catalog. Orders and sales metrics will still be preserved.
+              </p>
+            </div>
 
-              <div className="pt-2 flex flex-col sm:flex-row items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(null)}
-                  className="w-full sm:w-auto px-4 py-2 rounded-full border border-neutral-200 bg-white text-[13px] font-medium text-neutral-700 hover:bg-neutral-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
+            <div className="pt-2 flex flex-col sm:flex-row items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="w-full sm:w-auto px-4 py-2 rounded-full border border-neutral-200 bg-white text-[13px] font-medium text-neutral-700 hover:bg-neutral-50 cursor-pointer"
+              >
+                Cancel
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleToggleHide(deleteTarget.slug || deleteTarget.id, false);
-                    setDeleteTarget(null);
-                  }}
-                  className="w-full sm:w-auto px-4 py-2 rounded-full border border-neutral-200 bg-neutral-100 hover:bg-neutral-200 text-[13px] font-medium text-neutral-800 cursor-pointer"
-                >
-                  Hide Instead
-                </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleToggleHide(deleteTarget.slug || deleteTarget.id, false);
+                  setDeleteTarget(null);
+                }}
+                className="w-full sm:w-auto px-4 py-2 rounded-full border border-neutral-200 bg-neutral-100 hover:bg-neutral-200 text-[13px] font-medium text-neutral-800 cursor-pointer"
+              >
+                Hide Instead
+              </button>
 
-                <button
-                  type="button"
-                  onClick={handleExecuteDelete}
-                  className="w-full sm:w-auto px-4 py-2 rounded-full border border-rose-600 bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-medium transition-colors cursor-pointer"
-                >
-                  Delete Permanently
-                </button>
-              </div>
-            </motion.div>
+              <button
+                type="button"
+                onClick={handleExecuteDelete}
+                className="w-full sm:w-auto px-4 py-2 rounded-full border border-rose-600 bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-medium transition-colors cursor-pointer"
+              >
+                Delete Permanently
+              </button>
+            </div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
     </>
   );
 }

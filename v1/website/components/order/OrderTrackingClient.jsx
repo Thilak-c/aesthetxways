@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { PRE_ORDER_DELIVERY_LABEL } from '@/lib/deliveryDate';
 
 export default function OrderTrackingClient({ initialOrder, orderId }) {
   const [order, setOrder] = useState(initialOrder);
@@ -108,13 +109,48 @@ export default function OrderTrackingClient({ initialOrder, orderId }) {
     }
   };
 
+  const isActivePreOrder = (ord) => {
+    if (!ord || ord.preOrderReleased === true) return false;
+    const fStatus = String(ord.fulfillmentStatus || ord.status || '').toLowerCase().trim();
+    if (
+      [
+        'pickup_scheduled',
+        'manifested',
+        'picked_up',
+        'in_transit',
+        'shipped',
+        'out_for_delivery',
+        'delivered',
+        'rto',
+        'cancelled',
+        'canceled',
+      ].includes(fStatus)
+    ) {
+      return false;
+    }
+    if (fStatus === 'pre_order') return true;
+    return Boolean(ord.isPreOrder || (Array.isArray(ord.items) && ord.items.some((it) => it.isPreOrder)));
+  };
+
   // Compute Expected Delivery Date
   const getExpectedDateDisplay = () => {
+    const orderHasPreOrder = isActivePreOrder(order);
+    if (orderHasPreOrder) return PRE_ORDER_DELIVERY_LABEL;
     if (liveTrack?.edd) return liveTrack.edd;
-    if (order?.estimatedDelivery && typeof order.estimatedDelivery === 'string' && order.estimatedDelivery.length > 0) {
+    if (
+      order?.estimatedDelivery &&
+      typeof order.estimatedDelivery === 'string' &&
+      order.estimatedDelivery.length > 0 &&
+      order.estimatedDelivery !== PRE_ORDER_DELIVERY_LABEL
+    ) {
       return order.estimatedDelivery;
     }
-    const baseDate = order?.placedAt || order?.createdAt ? new Date(order.placedAt || order.createdAt) : new Date();
+    const baseDate =
+      order?.preOrderReleased && order?.updatedAt
+        ? new Date(order.updatedAt)
+        : order?.placedAt || order?.createdAt
+          ? new Date(order.placedAt || order.createdAt)
+          : new Date();
     const edd = new Date(baseDate);
     edd.setDate(edd.getDate() + 3);
     return edd.toLocaleDateString('en-IN', {
@@ -157,6 +193,7 @@ export default function OrderTrackingClient({ initialOrder, orderId }) {
   const customer = order.customer || order.customerDetails || {};
   const addr = customer.address && typeof customer.address === 'object' ? customer.address : (order.address || {});
   const items = order.items || [];
+  const isPreOrderOrder = isActivePreOrder(order);
   const shiprocket = order.shiprocket || {};
   const delhivery = order.delhivery || {};
   const awbCode = delhivery.waybill || shiprocket.awbCode || liveTrack?.awbCode;
@@ -216,7 +253,11 @@ export default function OrderTrackingClient({ initialOrder, orderId }) {
                 Thank you, {customer.name || customer.fullName || 'Customer'}!
               </h1>
               <div className="flex flex-wrap items-center gap-2.5 mt-2">
-              
+                {isPreOrderOrder && (
+                  <span className="inline-flex items-center  rounded-full text-[#b07800] text-[11px] font-bold uppercase tracking-[0.14em]">
+                Reserved
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -226,7 +267,7 @@ export default function OrderTrackingClient({ initialOrder, orderId }) {
             <div className="sm:p-5 font-['Helvetica_Now_Text_Medium',sans-serif] rounded-[18px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="text-[12px] uppercase font-bold tracking-wider text-emerald-800">
-                  Expected Delivery Date
+                  {isPreOrderOrder ? 'Pre-Order Expected Delivery' : 'Expected Delivery Date'}
                 </p>
                 <p className="text-[19px] sm:text-[22px] font-bold text-[#111111] mt-0.5 font-['Helvetica_Now_Text_Medium',sans-serif]">
                   {getExpectedDateDisplay()}
@@ -338,7 +379,14 @@ export default function OrderTrackingClient({ initialOrder, orderId }) {
             className="text-[20px] sm:text-[22px] font-bold tracking-tight text-[#111111] font-['Helvetica_Now_Text_Medium',sans-serif] mb-6"
             style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
           >
-            {items.length} {items.length === 1 ? 'item' : 'items'}
+            {items.length}{' '}
+            {isPreOrderOrder
+              ? items.length === 1
+                ? 'pre-order item'
+                : 'pre-order items'
+              : items.length === 1
+                ? 'item'
+                : 'items'}
           </h2>
 
           <div>
@@ -347,6 +395,29 @@ export default function OrderTrackingClient({ initialOrder, orderId }) {
               const itemPrice = Number(item.priceNumber || item.price || 0);
               const productId = item.productId || item.itemId || item.id || item.slug || item._id;
               const productUrl = productId ? `/product/${productId}` : null;
+              const isItemPreOrder = isPreOrderOrder && Boolean(item.isPreOrder || isPreOrderOrder);
+              const thumbInner = (
+                <>
+                  <img
+                    src={item.image || item.mainImage || '/logo.png'}
+                    alt={item.name}
+                    loading="eager"
+                    className={`w-full h-full object-contain ${
+                      productUrl ? 'group-hover:scale-105 transition-transform duration-300' : ''
+                    } ${isItemPreOrder ? 'opacity-70 grayscale-[30%]' : ''}`}
+                    onError={(e) => {
+                      e.currentTarget.src = '/logo.png';
+                    }}
+                  />
+                  {isItemPreOrder && (
+                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/40 backdrop-blur-[1px] select-none px-2 pointer-events-none">
+                      <span className="font-lovelo-black text-white text-[14px] sm:text-[16px] font-extrabold tracking-[0.14em] drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)] text-center leading-tight">
+                        Sold OUT
+                      </span>
+                    </div>
+                  )}
+                </>
+              );
 
               return (
                 <div key={itemKey} className="border-b border-[#e5e5e5] pb-8 mb-8 last:border-b-0 last:mb-0">
@@ -354,29 +425,13 @@ export default function OrderTrackingClient({ initialOrder, orderId }) {
                     {productUrl ? (
                       <Link
                         href={productUrl}
-                        className="w-[135px] h-[135px] sm:w-[150px] sm:h-[150px] shrink-0 flex items-center justify-center overflow-hidden bg-neutral-50 rounded-2xl group hover:opacity-90 transition-opacity cursor-pointer"
+                        className="relative w-[135px] h-[135px] sm:w-[150px] sm:h-[150px] shrink-0 flex items-center justify-center overflow-hidden bg-neutral-50 rounded-2xl group hover:opacity-90 transition-opacity cursor-pointer"
                       >
-                        <img
-                          src={item.image || item.mainImage || '/logo.png'}
-                          alt={item.name}
-                          loading="eager"
-                          className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
-                          onError={(e) => {
-                            e.currentTarget.src = '/logo.png';
-                          }}
-                        />
+                        {thumbInner}
                       </Link>
                     ) : (
-                      <div className="w-[135px] h-[135px] sm:w-[150px] sm:h-[150px] shrink-0 flex items-center justify-center overflow-hidden bg-neutral-50 rounded-2xl">
-                        <img
-                          src={item.image || item.mainImage || '/logo.png'}
-                          alt={item.name}
-                          loading="eager"
-                          className="w-full h-full object-contain"
-                          onError={(e) => {
-                            e.currentTarget.src = '/logo.png';
-                          }}
-                        />
+                      <div className="relative w-[135px] h-[135px] sm:w-[150px] sm:h-[150px] shrink-0 flex items-center justify-center overflow-hidden bg-neutral-50 rounded-2xl">
+                        {thumbInner}
                       </div>
                     )}
 
@@ -410,7 +465,7 @@ export default function OrderTrackingClient({ initialOrder, orderId }) {
                       </p>
 
                       <p className="text-[14px] text-[#707072] leading-normal">
-                        Usually ships in 1 day
+                        {isItemPreOrder ? 'Pre-Order • Ships once back in stock' : 'Usually ships in 1 day'}
                       </p>
 
                       <p className="text-[14px] text-[#707072] leading-normal">
@@ -424,6 +479,11 @@ export default function OrderTrackingClient({ initialOrder, orderId }) {
                         {item.quantity > 1 && (
                           <span className="text-[14px] text-[#707072] ml-2 font-normal">
                             (Qty: {item.quantity})
+                          </span>
+                        )}
+                        {isItemPreOrder && (
+                          <span className="ml-2 text-[13px] font-medium text-[#b07800]">
+                            • Pre-Order
                           </span>
                         )}
                       </div>

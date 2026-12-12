@@ -10,6 +10,11 @@ import {
   updateItemSize,
   clearCart,
 } from '@/components/cart/cartStore';
+import {
+  PRE_ORDER_DELIVERY_LABEL,
+  getFallbackDeliveryDate,
+  isFutureDeliveryEtd,
+} from '@/lib/deliveryDate';
 
 const SIZE_MAP = {
   S: 'S / 28',
@@ -46,6 +51,27 @@ export default function CartClient({ initialStep = 'bag' }) {
   const [checkoutStep, setCheckoutStep] = useState(initialStep);
   const [isStepTransitioning, setIsStepTransitioning] = useState(false);
 
+  const renderAccordionBody = (isOpen, children) => (
+    <div
+      className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+      }`}
+      aria-hidden={!isOpen}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
+
+  const renderPaymentCaret = (isOpen) => (
+    <img
+      src="/images/payments/caret-down.svg"
+      alt=""
+      className={`w-5 h-5 shrink-0 transition-transform duration-300 ease-out ${
+        isOpen ? 'rotate-180' : 'rotate-0'
+      }`}
+    />
+  );
+
   const goToStep = (newStep, callback) => {
     setIsStepTransitioning(true);
     setTimeout(() => {
@@ -70,6 +96,15 @@ export default function CartClient({ initialStep = 'bag' }) {
   const [isSizeModalVisible, setIsSizeModalVisible] = useState(false);
   const [isSizeBackdropVisible, setIsSizeBackdropVisible] = useState(false);
   const sizeTimerRef = useRef(null);
+
+  // Remove Item Confirmation Modal State
+  const [removeModalItem, setRemoveModalItem] = useState(null);
+  const [isRemoveModalMounted, setIsRemoveModalMounted] = useState(false);
+  const [isRemoveModalVisible, setIsRemoveModalVisible] = useState(false);
+  const [isRemoveBackdropVisible, setIsRemoveBackdropVisible] = useState(false);
+  const [removingItemKey, setRemovingItemKey] = useState(null);
+  const removeTimerRef = useRef(null);
+  const slideRemoveTimerRef = useRef(null);
 
   // Size Guide Modal State
   const [isSizeGuideMounted, setIsSizeGuideMounted] = useState(false);
@@ -187,7 +222,7 @@ export default function CartClient({ initialStep = 'bag' }) {
   const handleSelectNewSize = (newSize) => {
     if (!sizeModalItem) return;
     const prod = getProductForCartItem(sizeModalItem);
-    if (prod?.sizeStock && typeof prod.sizeStock === 'object' && newSize in prod.sizeStock) {
+    if (!sizeModalItem.isPreOrder && prod?.inStock !== false && prod?.sizeStock && typeof prod.sizeStock === 'object' && newSize in prod.sizeStock) {
       if (Number(prod.sizeStock[newSize] || 0) <= 0) {
         alert(`Size ${newSize} is currently out of stock.`);
         return;
@@ -198,6 +233,43 @@ export default function CartClient({ initialStep = 'bag' }) {
     updateItemSize(itemId, oldSize, newSize);
     setCartItems(getCartItems());
     handleCloseChangeSize();
+  };
+
+  const handleOpenRemoveModal = (item) => {
+    setRemoveModalItem(item);
+    setIsRemoveModalMounted(true);
+    if (removeTimerRef.current) clearTimeout(removeTimerRef.current);
+    removeTimerRef.current = setTimeout(() => {
+      setIsRemoveBackdropVisible(true);
+      setIsRemoveModalVisible(true);
+    }, 20);
+  };
+
+  const handleCloseRemoveModal = () => {
+    setIsRemoveBackdropVisible(false);
+    setIsRemoveModalVisible(false);
+    if (removeTimerRef.current) clearTimeout(removeTimerRef.current);
+    removeTimerRef.current = setTimeout(() => {
+      setIsRemoveModalMounted(false);
+      setRemoveModalItem(null);
+    }, 300);
+  };
+
+  const handleConfirmRemove = () => {
+    if (!removeModalItem) return;
+    const targetId = removeModalItem.id || removeModalItem.productId;
+    const targetSize = removeModalItem.size;
+    const removeKey = `${targetId}::${targetSize}`;
+
+    handleCloseRemoveModal();
+    setRemovingItemKey(removeKey);
+
+    if (slideRemoveTimerRef.current) clearTimeout(slideRemoveTimerRef.current);
+    slideRemoveTimerRef.current = setTimeout(() => {
+      removeFromCart(targetId, targetSize);
+      setCartItems(getCartItems());
+      setRemovingItemKey((prev) => (prev === removeKey ? null : prev));
+    }, 360);
   };
 
   const handleOpenSizeGuide = () => {
@@ -318,6 +390,7 @@ export default function CartClient({ initialStep = 'bag' }) {
         if (storedAddress) {
           try {
             const parsed = JSON.parse(storedAddress);
+            const validEtd = isFutureDeliveryEtd(parsed.deliveryEtd) ? parsed.deliveryEtd : '';
             setAddress((prev) => ({
               ...prev,
               ...parsed,
@@ -331,7 +404,7 @@ export default function CartClient({ initialStep = 'bag' }) {
               pincode: parsed.pincode || '',
               mobile: parsed.mobile || prev.mobile || '',
               email: parsed.email || prev.email || '',
-              deliveryEtd: parsed.deliveryEtd || prev.deliveryEtd || '',
+              deliveryEtd: validEtd,
             }));
             setAddrPincode(parsed.pincode || '');
             setAddrHouseNo(parsed.houseNo || '');
@@ -341,7 +414,11 @@ export default function CartClient({ initialStep = 'bag' }) {
             setAddrEmail(parsed.email || localStorage.getItem('aw_user_email') || localStorage.getItem('sonu_user_email') || '');
             setDetectedCity(parsed.city || '');
             setDetectedState(parsed.state || '');
-            setDeliveryEtd(parsed.deliveryEtd || '');
+            setDeliveryEtd(validEtd);
+            return {
+              hasValidAddress: Boolean(parsed.pincode && (parsed.houseNo || parsed.street || parsed.roadArea)),
+              savedPincode: parsed.pincode || '',
+            };
           } catch (e) {
             console.error('Error parsing stored address:', e);
           }
@@ -349,10 +426,17 @@ export default function CartClient({ initialStep = 'bag' }) {
       } catch (err) {
         // ignore
       }
+      return { hasValidAddress: false, savedPincode: '' };
     };
 
     syncCart();
-    loadUserProfile();
+    const { hasValidAddress: hasSavedValidAddress, savedPincode } = loadUserProfile();
+    if (/^\d{6}$/.test(savedPincode)) {
+      fetchShiprocketEtd(savedPincode, { syncSavedAddress: true });
+    }
+    if (initialStep === 'address' && getCartItems().length > 0 && !hasSavedValidAddress) {
+      openAddressSheet();
+    }
 
     window.addEventListener('cart-updated', syncCart);
     window.addEventListener('storage', syncCart);
@@ -383,6 +467,15 @@ export default function CartClient({ initialStep = 'bag' }) {
   );
   const shippingCharge = cartItems.length === 0 ? 0 : (subtotal > 2499 ? 129 : 79);
   const grandTotal = subtotal + shippingCharge;
+  const hasPreOrder = cartItems.some((item) => {
+    const matched = getProductForCartItem(item);
+    return Boolean(item?.isPreOrder || (matched?.inStock === false && matched?.preOrderEnabled));
+  });
+  const resolvedDeliveryEtd = hasPreOrder
+    ? PRE_ORDER_DELIVERY_LABEL
+    : isFutureDeliveryEtd(address.deliveryEtd)
+      ? address.deliveryEtd
+      : getFallbackDeliveryDate();
 
   const toggleWishlist = (key) => {
     setWishlist((prev) => ({
@@ -391,18 +484,38 @@ export default function CartClient({ initialStep = 'bag' }) {
     }));
   };
 
-  // Real-time Shiprocket / Postal PIN lookup
-  const fetchShiprocketEtd = async (code) => {
+  const persistRefreshedEtd = (etd, city, state) => {
+    setAddress((prev) => {
+      const updated = {
+        ...prev,
+        deliveryEtd: etd,
+        ...(city ? { city } : {}),
+        ...(state ? { state } : {}),
+      };
+      try {
+        localStorage.setItem('aw_shipping_address', JSON.stringify(updated));
+        localStorage.setItem('sonu_shipping_address', JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+  };
+
+  // Real-time Delhivery / Postal PIN lookup
+  const fetchShiprocketEtd = async (code, { syncSavedAddress = false } = {}) => {
     setIsPincodeLoading(true);
     try {
       const res = await fetch(`/api/shiprocket/serviceability?pincode=${code}`);
       const json = await res.json();
       if (json.success && json.data) {
         if (json.data.deliverable) {
+          const nextEtd = isFutureDeliveryEtd(json.data.etd)
+            ? json.data.etd
+            : getFallbackDeliveryDate(Number(json.data.estimatedDays) || 6);
           setDetectedCity(json.data.city || '');
           setDetectedState(json.data.state || '');
-          setDeliveryEtd(json.data.etd || (json.data.estimatedDays ? `In ${json.data.estimatedDays} days` : ''));
+          setDeliveryEtd(nextEtd);
           setPincodeServiceable(true);
+          if (syncSavedAddress) persistRefreshedEtd(nextEtd, json.data.city, json.data.state);
         } else {
           setDetectedCity(json.data.city || '');
           setDetectedState(json.data.state || '');
@@ -416,10 +529,12 @@ export default function CartClient({ initialStep = 'bag' }) {
           const postData = await postRes.json();
           const po = postData?.[0]?.PostOffice?.[0];
           if (po) {
+            const nextEtd = getFallbackDeliveryDate();
             setDetectedCity(po.District || po.Block || '');
             setDetectedState(po.State || '');
-            setDeliveryEtd('3-5 business days');
+            setDeliveryEtd(nextEtd);
             setPincodeServiceable(true);
+            if (syncSavedAddress) persistRefreshedEtd(nextEtd, po.District || po.Block, po.State);
           } else {
             setPincodeServiceable(false);
           }
@@ -428,7 +543,7 @@ export default function CartClient({ initialStep = 'bag' }) {
         }
       }
     } catch (err) {
-      console.error('Shiprocket serviceability error:', err);
+      console.error('Delhivery serviceability error:', err);
       setPincodeServiceable(false);
     } finally {
       setIsPincodeLoading(false);
@@ -496,7 +611,7 @@ export default function CartClient({ initialStep = 'bag' }) {
       street: addrRoadArea.trim(),
       roadArea: addrRoadArea.trim(),
       landmark: '',
-      deliveryEtd: deliveryEtd || '3-5 business days',
+      deliveryEtd: isFutureDeliveryEtd(deliveryEtd) ? deliveryEtd : getFallbackDeliveryDate(),
     };
 
     try {
@@ -538,8 +653,9 @@ export default function CartClient({ initialStep = 'bag' }) {
   const handleProceedToPayment = (e) => {
     e?.preventDefault();
 
-    // Verify stock for all items in bag before proceeding
+    // Verify stock for all non-pre-order items in bag before proceeding
     for (const item of cartItems) {
+      if (item.isPreOrder) continue;
       const prod = getProductForCartItem(item);
       if (prod) {
         if (prod.inStock === false) {
@@ -730,6 +846,7 @@ export default function CartClient({ initialStep = 'bag' }) {
                   quantity: item.quantity || 1,
                   size: item.size || 'OS',
                   image: item.image || item.mainImage,
+                  ...(item.isPreOrder ? { isPreOrder: true } : {}),
                 })),
                 customerDetails: {
                   fullName: displayName,
@@ -746,6 +863,7 @@ export default function CartClient({ initialStep = 'bag' }) {
                   city: address.city || detectedCity || 'Patna',
                   state: address.state || detectedState || 'Bihar',
                   pincode: address.pincode || addrPincode || '800001',
+                  deliveryEtd: resolvedDeliveryEtd,
                 },
                 paymentMethod,
                 orderTotal: grandTotal,
@@ -774,7 +892,11 @@ export default function CartClient({ initialStep = 'bag' }) {
             razorpayPaymentId: response.razorpay_payment_id,
             razorpayOrderId: response.razorpay_order_id,
             razorpaySignature: response.razorpay_signature,
-            items: [...cartItems],
+            items: cartItems.map((it) => ({
+              ...it,
+              ...(it.isPreOrder || getProductForCartItem(it)?.inStock === false ? { isPreOrder: true } : {}),
+            })),
+            isPreOrder: cartItems.some((it) => Boolean(it.isPreOrder || getProductForCartItem(it)?.inStock === false)),
             subtotal,
             shippingFee: shippingCharge,
             totalAmount: grandTotal,
@@ -789,7 +911,7 @@ export default function CartClient({ initialStep = 'bag' }) {
             },
             paymentMethod,
             placedAt: new Date().toISOString(),
-            estimatedDelivery: address.deliveryEtd || '3-5 business days',
+            estimatedDelivery: resolvedDeliveryEtd,
           };
 
           // Save in localStorage for past orders view
@@ -834,6 +956,11 @@ export default function CartClient({ initialStep = 'bag' }) {
 
   // STEP 4: ORDER SUCCESS / CONFIRMATION
   if (checkoutStep === 'confirmation' && confirmedOrder) {
+    const isConfirmedPreOrder = Boolean(
+      confirmedOrder.isPreOrder ||
+        confirmedOrder.items?.some((it) => it.isPreOrder || getProductForCartItem(it)?.inStock === false)
+    );
+
     return (
       <div className={`w-full max-w-[580px] mx-auto px-5 sm:px-6 pt-8 pb-16 font-['Helvetica_Now_Text',sans-serif] text-[#111111] bg-white min-h-[80vh] transition-opacity duration-300 ease-out ${
         isStepTransitioning ? 'opacity-0' : 'opacity-100'
@@ -857,11 +984,17 @@ export default function CartClient({ initialStep = 'bag' }) {
             className="text-[26px] sm:text-[30px] font-bold tracking-tight font-['Helvetica_Now_Text_Medium',sans-serif]"
             style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
           >
-            Thank you for your order!
+            {isConfirmedPreOrder ? 'Thank you for your pre-order!' : 'Thank you for your order!'}
           </h1>
           <p className="text-[14px] text-[#707072] mt-1.5 font-normal">
-            Order ID: <strong className="text-[#111111] font-semibold">{confirmedOrder.orderId}</strong>
+            {isConfirmedPreOrder ? 'Pre-Order ID: ' : 'Order ID: '}
+            <strong className="text-[#111111] font-semibold">{confirmedOrder.orderId}</strong>
           </p>
+          {isConfirmedPreOrder && (
+            <div className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full  text-[#b07800] text-[11px] font-bold uppercase tracking-[0.14em]">
+            Reserved
+            </div>
+          )}
         </div>
 
         {/* Order Details Card */}
@@ -869,7 +1002,9 @@ export default function CartClient({ initialStep = 'bag' }) {
           <div className="flex items-center justify-between pb-3 border-b border-[#f0f0f0]">
             <div>
               <p className="text-[13px] text-[#707072]">Estimated Delivery</p>
-              <p className="text-[15px] font-bold text-[#111111] mt-0.5">{confirmedOrder.estimatedDelivery}</p>
+              <p className="text-[15px] font-bold text-[#111111] mt-0.5">
+                {isConfirmedPreOrder ? PRE_ORDER_DELIVERY_LABEL : confirmedOrder.estimatedDelivery}
+              </p>
             </div>
             <div className="text-right">
               {(() => {
@@ -916,20 +1051,43 @@ export default function CartClient({ initialStep = 'bag' }) {
           </div>
 
           <div className="pt-3 border-t border-[#f0f0f0]">
-            <p className="text-[13px] text-[#707072] mb-3">Items Purchased ({confirmedOrder.items?.length})</p>
+            <p className="text-[13px] text-[#707072] mb-3">
+              {isConfirmedPreOrder
+                ? `Pre-Order Items (${confirmedOrder.items?.length})`
+                : `Items Purchased (${confirmedOrder.items?.length})`}
+            </p>
             <div className="space-y-3">
-              {confirmedOrder.items?.map((item, idx) => (
-                <div key={idx} className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded shrink-0 overflow-hidden">
-                    <img src={item.image} alt={item.name} className="w-full h-full object-contain" />
+              {confirmedOrder.items?.map((item, idx) => {
+                const itemPreOrder = Boolean(item.isPreOrder || getProductForCartItem(item)?.inStock === false);
+                return (
+                  <div key={idx} className="flex items-center gap-3">
+                    <div className="relative w-12 h-12 rounded shrink-0 overflow-hidden bg-[#f5f5f5]">
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        className={`w-full h-full object-contain ${itemPreOrder ? 'opacity-70 grayscale-[30%]' : ''}`}
+                      />
+                      {itemPreOrder && (
+                        <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/40 backdrop-blur-[1px] select-none pointer-events-none">
+                          <span className="font-lovelo-black text-white text-[7px] font-extrabold tracking-[0.08em] text-center leading-tight">
+                            Sold OUT
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[13.5px] font-medium text-[#111111] truncate">{item.name}</p>
+                      <p className="text-[12px] text-[#707072]">
+                        Size: {item.size} • Qty: {item.quantity}
+                        {itemPreOrder && (
+                          <span className="text-[#b07800] font-medium"> • Pre-Order</span>
+                        )}
+                      </p>
+                    </div>
+                    <p className="text-[14px] font-bold text-[#111111]">₹{((item.priceNumber || item.price) * item.quantity).toLocaleString('en-IN')}</p>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[13.5px] font-medium text-[#111111] truncate">{item.name}</p>
-                    <p className="text-[12px] text-[#707072]">Size: {item.size} • Qty: {item.quantity}</p>
-                  </div>
-                  <p className="text-[14px] font-bold text-[#111111]">₹{((item.priceNumber || item.price) * item.quantity).toLocaleString('en-IN')}</p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1126,19 +1284,19 @@ export default function CartClient({ initialStep = 'bag' }) {
                     <polyline points="6 9 12 15 18 9" />
                   </svg>
                 </button>
-                {isDeliveryEstimateOpen && (
-                  <div className="px-4 pb-1 pt-1 border-t border-[#f0f0f0] text-[13px] text-[#707072] space-y-0">
+                {renderAccordionBody(
+                  isDeliveryEstimateOpen,
+                  <div className="px-4 pb-2.5 pt-2 border-t border-[#f0f0f0] text-[13px] text-[#707072] space-y-0">
                     <div className="flex items-center gap-0 text-[#111111]">
-                     
                       <span>
-                        Expected delivery by{' '}
+                        {hasPreOrder ? 'Expected delivery within ' : 'Expected delivery by '}
                         <strong className="font-semibold text-[#111111]">
-                          {address.deliveryEtd || '3-5 business days'}
+                          {resolvedDeliveryEtd}
                         </strong>
                       </span>
                     </div>
                     <p className="text-[12px] text-[#8d8d8d] ">
-                      Standard surface shipping across India via Shiprocket
+                      shipping across India via Delhivery
                     </p>
                   </div>
                 )}
@@ -1172,7 +1330,8 @@ export default function CartClient({ initialStep = 'bag' }) {
                   </svg>
                 </button>
 
-                {isPriceDetailsOpen && (
+                {renderAccordionBody(
+                  isPriceDetailsOpen,
                   <div className="px-4 pb-4 pt-1 border-t border-[#f0f0f0] space-y-2.5 text-[13.5px]">
                     <div className="flex justify-between items-center text-[#707072]">
                       <span>Bag Total</span>
@@ -1315,14 +1474,11 @@ export default function CartClient({ initialStep = 'bag' }) {
                   </p>
                 </div>
               </div>
-              <img
-                src={selectedPaymentAccordion === 'upi' ? '/images/payments/caret-up.svg' : '/images/payments/caret-down.svg'}
-                alt=""
-                className="w-5 h-5 shrink-0"
-              />
+              {renderPaymentCaret(selectedPaymentAccordion === 'upi')}
             </div>
 
-            {selectedPaymentAccordion === 'upi' && (
+            {renderAccordionBody(
+              selectedPaymentAccordion === 'upi',
               <div className="mt-4 pt-3 border-t border-[#f0f0f0]">
                 {/* 4 UPI Apps Grid */}
                 <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
@@ -1420,7 +1576,8 @@ export default function CartClient({ initialStep = 'bag' }) {
                 </div>
 
                 {/* Optional input when Other UPI is selected */}
-                {selectedUpiApp === 'other' && (
+                {renderAccordionBody(
+                  selectedUpiApp === 'other',
                   <div className="mt-4">
                     <input
                       type="text"
@@ -1483,16 +1640,12 @@ export default function CartClient({ initialStep = 'bag' }) {
                   </p>
                 </div>
               </div>
-              <img
-                src={selectedPaymentAccordion === 'partial_cod' ? '/images/payments/caret-up.svg' : '/images/payments/caret-down.svg'}
-                alt=""
-                className="w-5 h-5 shrink-0"
-              />
+              {renderPaymentCaret(selectedPaymentAccordion === 'partial_cod')}
             </div>
 
-            {selectedPaymentAccordion === 'partial_cod' && (
-              <div className="mt-4 pt-3.5  space-y-3.5">
-              
+            {renderAccordionBody(
+              selectedPaymentAccordion === 'partial_cod',
+              <div className="mt-4 pt-3.5 space-y-3.5">
                 <button
                   type="button"
                   disabled={isPlacingOrder}
@@ -1542,14 +1695,11 @@ export default function CartClient({ initialStep = 'bag' }) {
                   </p>
                 </div>
               </div>
-              <img
-                src={selectedPaymentAccordion === 'card' ? '/images/payments/caret-up.svg' : '/images/payments/caret-down.svg'}
-                alt=""
-                className="w-5 h-5 shrink-0"
-              />
+              {renderPaymentCaret(selectedPaymentAccordion === 'card')}
             </div>
 
-            {selectedPaymentAccordion === 'card' && (
+            {renderAccordionBody(
+              selectedPaymentAccordion === 'card',
               <div className="mt-4 pt-3.5 border-t border-[#f0f0f0] space-y-3">
                 <input
                   type="text"
@@ -1634,14 +1784,11 @@ export default function CartClient({ initialStep = 'bag' }) {
                   </p>
                 </div>
               </div>
-              <img
-                src={selectedPaymentAccordion === 'netbanking' ? '/images/payments/caret-up.svg' : '/images/payments/caret-down.svg'}
-                alt=""
-                className="w-5 h-5 shrink-0"
-              />
+              {renderPaymentCaret(selectedPaymentAccordion === 'netbanking')}
             </div>
 
-            {selectedPaymentAccordion === 'netbanking' && (
+            {renderAccordionBody(
+              selectedPaymentAccordion === 'netbanking',
               <div className="mt-4 pt-3.5 border-t border-[#f0f0f0] space-y-3">
                 <div className="space-y-1.5 pt-1">
                   {popularBanks.map((b) => (
@@ -1726,14 +1873,11 @@ export default function CartClient({ initialStep = 'bag' }) {
                   </p>
                 </div>
               </div>
-              <img
-                src={selectedPaymentAccordion === 'emi' ? '/images/payments/caret-up.svg' : '/images/payments/caret-down.svg'}
-                alt=""
-                className="w-5 h-5 shrink-0"
-              />
+              {renderPaymentCaret(selectedPaymentAccordion === 'emi')}
             </div>
 
-            {selectedPaymentAccordion === 'emi' && (
+            {renderAccordionBody(
+              selectedPaymentAccordion === 'emi',
               <div className="mt-4 pt-3.5 border-t border-[#f0f0f0] space-y-4">
                 <div className="p-3 bg-[#e8f5e9] rounded-[10px] text-[13px] text-[#008a00] font-medium flex items-center gap-2">
                   <span>10% Instant Discount up to ₹1,500 on HDFC CC EMI</span>
@@ -1770,14 +1914,11 @@ export default function CartClient({ initialStep = 'bag' }) {
               >
                 Price Details
               </p>
-              <img
-                src={isPaymentPriceDetailsOpen ? '/images/payments/caret-up.svg' : '/images/payments/caret-down.svg'}
-                alt=""
-                className="w-5 h-5 shrink-0"
-              />
+              {renderPaymentCaret(isPaymentPriceDetailsOpen)}
             </div>
 
-            {isPaymentPriceDetailsOpen && (
+            {renderAccordionBody(
+              isPaymentPriceDetailsOpen,
               <div className="mt-4 pt-3.5 border-t border-[#f0f0f0] space-y-3.5">
                 <div className="flex items-center justify-between text-[14px] text-[#707072]">
                   <span>Bag Total</span>
@@ -1845,36 +1986,62 @@ export default function CartClient({ initialStep = 'bag' }) {
       <div className=" mt-6 border-t border-[#e5e5e5] mb-7" />
 
       {/* Bag Items List */}
-      <div className="space-y-8">
+      <div className="flex flex-col overflow-x-clip">
         {cartItems.map((item, idx) => {
           const itemKey = `${item.id || item.productId}-${item.size}-${idx}`;
+          const removeMatchKey = `${item.id || item.productId}::${item.size}`;
+          const isRemoving = removingItemKey === removeMatchKey;
           const isFavourited = wishlist[itemKey];
           const prodId = item.productId || item.itemId || item.id || item._id;
           const prodUrl = prodId ? `/product/${prodId}` : null;
+          const matchedCartProd = getProductForCartItem(item);
+          const isPreOrderActive = Boolean(
+            item.isPreOrder || (matchedCartProd?.inStock === false && matchedCartProd?.preOrderEnabled)
+          );
+          const isSoldOutPreOrder = Boolean(isPreOrderActive || matchedCartProd?.inStock === false);
+          const itemThumbContent = (
+            <>
+              <img
+                src={item.image}
+                alt={item.name}
+                className={`w-full h-full object-contain mix-blend-multiply ${
+                  prodUrl ? 'group-hover:scale-105 transition-transform duration-300' : ''
+                } ${isSoldOutPreOrder ? 'opacity-70 grayscale-[30%]' : ''}`}
+              />
+              {isSoldOutPreOrder && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/40 backdrop-blur-[1px] select-none px-2 pointer-events-none">
+                  <span className="font-lovelo-black text-white text-[13px] sm:text-[15px] font-extrabold tracking-[0.14em] drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)] text-center leading-tight">
+                    Sold OUT
+                  </span>
+                </div>
+              )}
+            </>
+          );
 
           return (
-            <div key={itemKey}>
-              {/* Product Info Row */}
-              <div className="flex gap-4 sm:gap-5 items-start">
+            <div
+              key={itemKey}
+              className={`grid transition-[grid-template-rows,opacity,transform] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                isRemoving
+                  ? 'grid-rows-[0fr] opacity-0 -translate-x-[120%] pointer-events-none'
+                  : 'grid-rows-[1fr] opacity-100 translate-x-0'
+              }`}
+            >
+              <div className="min-h-0 overflow-hidden">
+                <div className={idx < cartItems.length - 1 ? 'pb-8' : ''}>
+                  {/* Product Info Row */}
+                  <div className="flex gap-4 sm:gap-5 items-start">
                     {/* Square Product Image */}
                     {prodUrl ? (
                       <Link
                         href={prodUrl}
-                        className="w-[124px] h-[124px] sm:w-[136px] sm:h-[136px] shrink-0 flex items-center justify-center rounded-[2px] overflow-hidden group hover:opacity-90 transition-opacity cursor-pointer"
+                        className="relative w-[124px] h-[124px] sm:w-[136px] sm:h-[136px] shrink-0 flex items-center justify-center rounded-[2px] overflow-hidden group hover:opacity-90 transition-opacity cursor-pointer"
                       >
-                        <img
-                          src={item.image}
-                          alt={item.name}
-                          className="w-full h-full object-contain mix-blend-multiply group-hover:scale-105 transition-transform duration-300"
-                        />
+                        {itemThumbContent}
                       </Link>
                     ) : (
-                      <div className="w-[124px] h-[124px] sm:w-[136px] sm:h-[136px] shrink-0 flex items-center justify-center rounded-[2px] overflow-hidden">
-                        <img
-                          src={item.image}
-                          alt={item.name}
-                          className="w-full h-full object-contain mix-blend-multiply"
-                        />
+                      <div className="relative w-[124px] h-[124px] sm:w-[136px] sm:h-[136px] shrink-0 flex items-center justify-center rounded-[2px] overflow-hidden">
+                        {itemThumbContent}
                       </div>
                     )}
 
@@ -1926,29 +2093,40 @@ export default function CartClient({ initialStep = 'bag' }) {
               {/* Quantity Pill + Wishlist Action Row */}
               <div className="mt-3.5 flex items-center gap-2.5">
                 <div className="inline-flex items-center border border-[#e5e5e5] rounded-full h-10 px-3.5 bg-white">
-                  <button
-                    type="button"
-                    onClick={() => removeFromCart(item.id || item.productId, item.size)}
-                    className="p-1 text-[#111111] hover:text-[#707072] transition-colors cursor-pointer"
-                    aria-label="Remove item"
-                  >
-                    <svg
-                      aria-hidden="true"
-                      focusable="false"
-                      viewBox="0 0 24 24"
-                      role="img"
-                      width="24px"
-                      height="24px"
-                      fill="none"
+                  {(item.quantity || 1) > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => updateCartQuantity(item.id || item.productId, item.size, -1)}
+                      className="p-1 w-[24px] h-[24px] text-[#111111] hover:text-[#707072] text-[18px] font-normal transition-colors cursor-pointer leading-none flex items-center justify-center"
+                      aria-label="Decrease quantity"
                     >
-                      <path
-                        stroke="currentColor"
-                        strokeMiterlimit="10"
-                        strokeWidth="1.5"
-                        d="M13.75 10v7m-3.5-7v7m-3.5-8.5V17c0 1.24 1.01 2.25 2.25 2.25h6c1.24 0 2.25-1.01 2.25-2.25V7.75h2.25m-10-3h3.75c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5H4.5"
-                      />
-                    </svg>
-                  </button>
+                      −
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenRemoveModal(item)}
+                      className="p-1 text-[#111111] hover:text-[#707072] transition-colors cursor-pointer flex items-center justify-center"
+                      aria-label="Remove item"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        focusable="false"
+                        viewBox="0 0 24 24"
+                        role="img"
+                        width="24px"
+                        height="24px"
+                        fill="none"
+                      >
+                        <path
+                          stroke="currentColor"
+                          strokeMiterlimit="10"
+                          strokeWidth="1.5"
+                          d="M13.75 10v7m-3.5-7v7m-3.5-8.5V17c0 1.24 1.01 2.25 2.25 2.25h6c1.24 0 2.25-1.01 2.25-2.25V7.75h2.25m-10-3h3.75c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5H4.5"
+                        />
+                      </svg>
+                    </button>
+                  )}
 
                   <span className="px-3.5 text-[15px] font-medium text-[#111111] min-w-[28px] text-center">
                     {item.quantity || 1}
@@ -2002,11 +2180,13 @@ export default function CartClient({ initialStep = 'bag' }) {
                   <circle cx="12" cy="12" r="10" />
                   <polyline points="12 6 12 12 16 14" />
                 </svg>
-                <span>Only 1 left.</span>
+                <span>{isPreOrderActive ? 'Pre-Order' : isSoldOutPreOrder ? 'Soon On' : 'Only 1 left.'}</span>
               </div>
 
               {/* Divider between items */}
               <div className="border-t border-[#e5e5e5] mt-6" />
+                </div>
+              </div>
             </div>
           );
         })}
@@ -2067,6 +2247,9 @@ export default function CartClient({ initialStep = 'bag' }) {
 
       {/* Select Size Drawer Modal (Matching product detail page design) */}
       {renderChangeSizeDrawer()}
+
+      {/* Remove Item Confirmation Drawer Modal */}
+      {renderRemoveConfirmDrawer()}
 
       {/* Size Guide Modal (Matching product detail page design) */}
       {renderSizeGuideModal()}
@@ -2195,7 +2378,14 @@ export default function CartClient({ initialStep = 'bag' }) {
                 />
               </div>
 
-              {deliveryEtd ? (
+              {hasPreOrder ? (
+                <div className="flex items-center gap-2 mt-2 px-1 text-[13px] text-[#111111]">
+                  <span>
+                    Expected delivery within{' '}
+                    <strong className="font-semibold text-[#111111]">{PRE_ORDER_DELIVERY_LABEL}</strong>
+                  </span>
+                </div>
+              ) : deliveryEtd ? (
                 <div className="flex items-center gap-2 mt-2 px-1 text-[13px] text-[#111111]">
                   <span>
                     Expected delivery by <strong className="font-semibold text-[#111111]">{deliveryEtd}</strong>
@@ -2350,26 +2540,24 @@ export default function CartClient({ initialStep = 'bag' }) {
     );
   }
 
-  // Reusable Select Size Drawer (matching product detail page exact design)
-  function renderChangeSizeDrawer() {
-    if (!isSizeModalMounted) return null;
-    const prod = sizeModalItem ? getProductForCartItem(sizeModalItem) : null;
-    const availableSizes = sizeModalItem ? getAvailableSizesForItem(sizeModalItem) : [];
+  // Shared animated bottom-sheet / centered drawer shell matching product detail page design
+  function renderDrawerShell({ isMounted, isVisible, isBackdropVisible, title, item, onClose, children }) {
+    if (!isMounted) return null;
 
     return (
       <div className="fixed inset-0 z-[200] overflow-hidden select-none font-['Helvetica_Now_Text',sans-serif]">
         {/* Blacked-out backdrop overlay */}
         <div
           className={`fixed inset-0 bg-black/60 transition-opacity duration-300 ease-out cursor-pointer ${
-            isSizeBackdropVisible ? 'opacity-100' : 'opacity-0'
+            isBackdropVisible ? 'opacity-100' : 'opacity-0'
           }`}
-          onClick={handleCloseChangeSize}
+          onClick={onClose}
         />
 
         {/* Drawer Sheet */}
         <div
           className={`fixed inset-x-0 bottom-0 sm:inset-auto sm:top-1/2 sm:left-1/2 w-full sm:max-w-[540px] bg-white rounded-t-[28px] sm:rounded-[24px] shadow-2xl z-[210] p-6 sm:p-7 overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-            isSizeModalVisible
+            isVisible
               ? 'translate-y-0 opacity-100 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:scale-100 sm:opacity-100'
               : 'translate-y-full opacity-0 sm:-translate-x-1/2 sm:translate-y-[100vh] sm:scale-95 sm:opacity-0'
           }`}
@@ -2381,11 +2569,11 @@ export default function CartClient({ initialStep = 'bag' }) {
                 className="text-[22px] sm:text-[24px] font-medium text-[#111111] tracking-tight font-['Helvetica_Now_Text_Medium',sans-serif]"
                 style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
               >
-                Select Size
+                {title}
               </h2>
               <button
                 type="button"
-                onClick={handleCloseChangeSize}
+                onClick={onClose}
                 className="w-9 h-9 rounded-full hover:bg-[#e8e8e8] flex items-center justify-center text-[#111111] transition-colors cursor-pointer"
                 aria-label="Close"
               >
@@ -2396,12 +2584,12 @@ export default function CartClient({ initialStep = 'bag' }) {
             </div>
 
             {/* Product Summary */}
-            {sizeModalItem && (
+            {item && (
               <div className="mt-4 flex items-center gap-3.5 pb-4 border-b border-neutral-100">
                 <div className="w-[64px] h-[64px] rounded-lg bg-[#f5f5f5] flex items-center justify-center shrink-0 overflow-hidden">
                   <img
-                    src={sizeModalItem.image}
-                    alt={sizeModalItem.name}
+                    src={item.image}
+                    alt={item.name}
                     className="w-full h-full object-contain mix-blend-multiply"
                   />
                 </div>
@@ -2410,64 +2598,121 @@ export default function CartClient({ initialStep = 'bag' }) {
                     className="text-[16px] font-medium text-[#111111] leading-tight font-['Helvetica_Now_Text_Medium',sans-serif]"
                     style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
                   >
-                    {sizeModalItem.name}
+                    {item.name}
                   </h3>
                   <p className="text-[14px] text-[#707072] mt-0.5">
-                    ₹ {(sizeModalItem.priceNumber || sizeModalItem.price || 0).toLocaleString('en-IN')}
+                    ₹ {(item.priceNumber || item.price || 0).toLocaleString('en-IN')}
                   </p>
                 </div>
               </div>
             )}
 
-            {/* Size Grid Options */}
-            <div className="mt-5">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-[14px] text-[#707072]">Choose your size</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleCloseChangeSize();
-                    setTimeout(() => handleOpenSizeGuide(), 320);
-                  }}
-                  className="text-[13px] font-medium text-[#111111] underline hover:text-[#707072] cursor-pointer"
-                >
-                  Size Guide
-                </button>
-              </div>
-              <div className="grid grid-cols-4 gap-2.5">
-                {availableSizes.map((sz) => {
-                  const isCurrent = sizeModalItem?.size === sz;
-                  const hasStock = prod
-                    ? (prod.inStock !== false && (prod.sizeStock && typeof prod.sizeStock === 'object' && sz in prod.sizeStock ? Number(prod.sizeStock[sz] || 0) > 0 : true))
-                    : true;
-
-                  return (
-                    <button
-                      key={sz}
-                      type="button"
-                      disabled={!hasStock}
-                      onClick={() => {
-                        if (!hasStock) return;
-                        handleSelectNewSize(sz);
-                      }}
-                      className={`py-3 rounded-[8px] text-[15px] font-medium transition-all ${
-                        !hasStock
-                          ? 'border border-neutral-200 text-neutral-300 line-through cursor-not-allowed bg-neutral-50 select-none'
-                          : isCurrent
-                          ? 'border-2 border-[#111111] bg-[#111111] text-white shadow-xs cursor-pointer'
-                          : 'border border-neutral-300 hover:border-[#111111] hover:bg-neutral-50 bg-white text-[#111111] cursor-pointer active:scale-95'
-                      }`}
-                    >
-                      {getDisplaySize(sz, sizeModalItem?.sizeDisplayType || prod?.sizeDisplayType)}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            {children}
           </div>
         </div>
       </div>
     );
+  }
+
+  // Remove Item Confirmation Drawer Modal
+  function renderRemoveConfirmDrawer() {
+    return renderDrawerShell({
+      isMounted: isRemoveModalMounted,
+      isVisible: isRemoveModalVisible,
+      isBackdropVisible: isRemoveBackdropVisible,
+      title: 'Remove Item',
+      item: removeModalItem,
+      onClose: handleCloseRemoveModal,
+      children: (
+        <div className="mt-5">
+          <p className="text-[15px] text-[#707072] leading-relaxed">
+            Are you sure you want to remove{' '}
+            <span className="font-medium text-[#111111]">{removeModalItem?.name}</span> from your cart?
+          </p>
+          <div className="mt-6 flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={handleConfirmRemove}
+              className="w-full py-3.5 rounded-full bg-[#111111] hover:bg-black active:scale-[0.99] text-white text-[15px] font-medium transition-all shadow-sm cursor-pointer font-['Helvetica_Now_Text_Medium',sans-serif]"
+              style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+            >
+              Remove
+            </button>
+            <button
+              type="button"
+              onClick={handleCloseRemoveModal}
+              className="w-full py-3.5 rounded-full border border-neutral-300 hover:border-[#111111] bg-white text-[#111111] text-[15px] font-medium transition-all active:scale-[0.99] cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ),
+    });
+  }
+
+  // Reusable Select Size Drawer (matching product detail page exact design)
+  function renderChangeSizeDrawer() {
+    if (!isSizeModalMounted) return null;
+    const prod = sizeModalItem ? getProductForCartItem(sizeModalItem) : null;
+    const availableSizes = sizeModalItem ? getAvailableSizesForItem(sizeModalItem) : [];
+
+    return renderDrawerShell({
+      isMounted: isSizeModalMounted,
+      isVisible: isSizeModalVisible,
+      isBackdropVisible: isSizeBackdropVisible,
+      title: 'Select Size',
+      item: sizeModalItem,
+      onClose: handleCloseChangeSize,
+      children: (
+        <div className="mt-5">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-[14px] text-[#707072]">Choose your size</span>
+            <button
+              type="button"
+              onClick={() => {
+                handleCloseChangeSize();
+                setTimeout(() => handleOpenSizeGuide(), 320);
+              }}
+              className="text-[13px] font-medium text-[#111111] underline hover:text-[#707072] cursor-pointer"
+            >
+              Size Guide
+            </button>
+          </div>
+          <div className="grid grid-cols-4 gap-2.5">
+            {availableSizes.map((sz) => {
+              const isCurrent = sizeModalItem?.size === sz;
+              const hasStock = sizeModalItem?.isPreOrder
+                ? true
+                : prod
+                  ? (prod.inStock !== false && (prod.sizeStock && typeof prod.sizeStock === 'object' && sz in prod.sizeStock ? Number(prod.sizeStock[sz] || 0) > 0 : true))
+                  : true;
+
+              return (
+                <button
+                  key={sz}
+                  type="button"
+                  disabled={!hasStock}
+                  onClick={() => {
+                    if (!hasStock) return;
+                    handleSelectNewSize(sz);
+                  }}
+                  className={`py-3 rounded-[8px] text-[15px] font-medium transition-all ${
+                    !hasStock
+                      ? 'border border-neutral-200 text-neutral-300 line-through cursor-not-allowed bg-neutral-50 select-none'
+                      : isCurrent
+                      ? 'border-2 border-[#111111] bg-[#111111] text-white shadow-xs cursor-pointer'
+                      : 'border border-neutral-300 hover:border-[#111111] hover:bg-neutral-50 bg-white text-[#111111] cursor-pointer active:scale-95'
+                  }`}
+                >
+                  {getDisplaySize(sz, sizeModalItem?.sizeDisplayType || prod?.sizeDisplayType)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ),
+    });
   }
 
   // Size Guide Modal matching product detail page

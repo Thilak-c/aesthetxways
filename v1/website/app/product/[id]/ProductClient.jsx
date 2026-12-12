@@ -7,6 +7,12 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Heart, ChevronDown, RotateCcw, Tr
 import { addToCart, getCartItems } from '@/components/cart/cartStore';
 import FallbackImage from '@/components/FallbackImage';
 import Footer from '@/components/Footer';
+import GlitchPrice from '@/components/GlitchPrice';
+import {
+  PRE_ORDER_DELIVERY_LABEL,
+  getFallbackDeliveryDate,
+  isFutureDeliveryEtd,
+} from '@/lib/deliveryDate';
 
 const SIZE_MAP = {
   S: '28',
@@ -206,15 +212,28 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
     });
   };
 
-  const deliveryDateFormatted = (() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 4);
-    return d.toLocaleDateString('en-IN', {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-    });
-  })();
+  const [liveDeliveryDate, setLiveDeliveryDate] = useState(() => getFallbackDeliveryDate());
+
+  useEffect(() => {
+    const cleanPin = String(deliveryPincode || '').trim();
+    if (!/^\d{6}$/.test(cleanPin)) return;
+    let active = true;
+    fetch(`/api/shiprocket/serviceability?pincode=${cleanPin}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json?.success || !json?.data) return;
+        if (json.data.city) setDeliveryCity(String(json.data.city).toUpperCase());
+        if (isFutureDeliveryEtd(json.data.etd)) {
+          setLiveDeliveryDate(json.data.etd);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [deliveryPincode]);
+
+  const deliveryDateFormatted = liveDeliveryDate;
 
   // Sync cart count
   useEffect(() => {
@@ -380,6 +399,20 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
     isPincodeMounted,
   ]);
 
+  const buildCartItem = (size, isPreOrder = false) => ({
+    id: product.itemId,
+    productId: product.itemId,
+    name: product.name,
+    category: product.category,
+    price: product.price,
+    priceNumber: product.price,
+    size,
+    quantity,
+    image: product.mainImage,
+    sizeDisplayType: product.sizeDisplayType || 'alpha',
+    ...(isPreOrder ? { isPreOrder: true } : {}),
+  });
+
   // Add to Bag handler
   const handleAddToBag = () => {
     if (!product) return;
@@ -401,38 +434,38 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
       return;
     }
 
-    addToCart({
-      id: product.itemId,
-      productId: product.itemId,
-      name: product.name,
-      category: product.category,
-      price: product.price,
-      priceNumber: product.price,
-      size: effectiveSize || 'OS',
-      quantity: quantity,
-      image: product.mainImage,
-      sizeDisplayType: product.sizeDisplayType || 'alpha',
-    });
+    addToCart(buildCartItem(effectiveSize || 'OS', false));
 
     openBagModal('added-to-bag');
   };
 
+  // Pre-Order handler: resumes the normal checkout (Address -> Payment) flow
+  const handlePreOrder = () => {
+    if (!product || product.inStock !== false || !product.preOrderEnabled) return;
+
+    const effectiveSize = selectedSize || (!hasMultipleSizes ? (product.availableSizes?.[0] || 'OS') : null);
+
+    if (!effectiveSize && hasMultipleSizes) {
+      openBagModal('select-size');
+      return;
+    }
+
+    addToCart(buildCartItem(effectiveSize || 'OS', true));
+    router.push('/checkout');
+  };
+
   const handleSelectSizeInDrawer = (sz) => {
-    if (!checkSizeHasStock(sz)) return;
+    const isPreOrderProduct = product?.inStock === false && Boolean(product?.preOrderEnabled);
+    if (!isPreOrderProduct && (product?.inStock === false || !checkSizeHasStock(sz))) return;
 
     setSelectedSize(sz);
-    addToCart({
-      id: product.itemId,
-      productId: product.itemId,
-      name: product.name,
-      category: product.category,
-      price: product.price,
-      priceNumber: product.price,
-      size: sz,
-      quantity: quantity,
-      image: product.mainImage,
-      sizeDisplayType: product.sizeDisplayType || 'alpha',
-    });
+    addToCart(buildCartItem(sz, isPreOrderProduct));
+
+    if (isPreOrderProduct) {
+      closeBagModal();
+      router.push('/checkout');
+      return;
+    }
 
     setIsBagModalVisible(false);
     if (bagTimerRef.current) clearTimeout(bagTimerRef.current);
@@ -471,6 +504,7 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
   ].filter(Boolean);
 
   const activeImage = productImages[currentImageIndex] || product.mainImage;
+  const canPreOrder = product.inStock === false && Boolean(product.preOrderEnabled);
 
   return (
     <div className="w-full bg-white select-none font-['Helvetica_Now_Text',sans-serif] text-[#111111] pb-24">
@@ -482,7 +516,7 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
             {/* Mobile Title Block (shown on < lg) */}
             <div className="flex flex-col text-left mb-4 lg:hidden">
               <span className="text-[#c83200] text-[14px] sm:text-[15px] font-medium leading-none mb-1.5">
-                Just In
+                {!product.inStock ? (canPreOrder ? 'Sold Out' : 'Soon on, Sold out') : 'Just In'}
               </span>
 
               <h1
@@ -595,7 +629,7 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
             {/* Desktop Title Block (shown on lg+) */}
             <div className="hidden lg:flex flex-col text-left mb-6 pb-5 border-b border-neutral-100">
               <span className="text-[#c83200] text-[14px] font-medium leading-none mb-2">
-                Just In
+                {!product.inStock ? (canPreOrder ? 'Sold Out' : 'Soon on, Sold out') : 'Just In'}
               </span>
 
               <h1
@@ -676,18 +710,19 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
             <div className="grid grid-cols-4 gap-2.5">
               {product.availableSizes?.map((size) => {
                 const hasStock = checkSizeHasStock(size);
+                const allowSelect = canPreOrder || (product.inStock !== false && hasStock);
                 const isSelected = selectedSize === size;
                 return (
                   <button
                     key={size}
                     type="button"
-                    disabled={!hasStock}
+                    disabled={!allowSelect}
                     onClick={() => {
-                      if (!hasStock) return;
+                      if (!allowSelect) return;
                       setSelectedSize(size);
                     }}
                     className={`py-2.5 rounded-[4px] text-[15px] font-medium transition-all ${
-                      !hasStock
+                      !allowSelect
                         ? 'border border-neutral-200 text-neutral-300 line-through cursor-not-allowed bg-neutral-50 select-none'
                         : isSelected
                         ? 'border border-[#000000] bg-white text-[#000000] shadow-xs cursor-pointer'
@@ -704,32 +739,43 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
 
         {/* CTA Buttons Block matching Sonu */}
         <div className="mt-8 flex flex-col gap-3">
-          {/* Add to Bag */}
+          {/* Add to Bag / Sold Out */}
           <button
             type="button"
             onClick={handleAddToBag}
             disabled={!product.inStock}
-            className={`w-full py-4 rounded-full text-white text-[16px] font-medium transition-all shadow-md active:scale-[0.99] cursor-pointer font-['Helvetica_Now_Text_Medium',sans-serif] ${
-              !product.inStock ? 'bg-neutral-300 cursor-not-allowed' : 'bg-[#111111] hover:bg-black'
+            className={`w-full py-4 rounded-full text-white text-[16px] font-medium transition-all shadow-md active:scale-[0.99] font-['Helvetica_Now_Text_Medium',sans-serif] ${
+              !product.inStock ? 'bg-neutral-300 cursor-not-allowed' : 'bg-[#111111] hover:bg-black cursor-pointer'
             }`}
             style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
           >
-            {!product.inStock ? 'Out of Stock' : 'Add to Bag'}
+            {!product.inStock ? 'Sold Out' : 'Add to Bag'}
           </button>
 
-          {/* Favourite Button with Heart Outline */}
-          <button
-            type="button"
-            onClick={() => setIsFavourite(!isFavourite)}
-            className="w-full py-4 rounded-full border border-neutral-300 hover:border-[#111111] bg-white text-[#111111] text-[16px] font-medium flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer"
-          >
-            <span>Favourite</span>
-            <Heart
-              className={`w-5 h-5 transition-colors ${
-                isFavourite ? 'fill-rose-500 text-rose-500' : 'text-[#111111]'
-              }`}
-            />
-          </button>
+          {/* Pre Order (when Sold Out & enabled) / Favourite Button */}
+          {canPreOrder ? (
+            <button
+              type="button"
+              onClick={handlePreOrder}
+              className="w-full py-4 rounded-full border border-[#111111] hover:bg-[#111111] hover:text-white bg-white text-[#111111] text-[16px] font-medium flex items-center justify-center transition-all active:scale-[0.99] cursor-pointer font-['Helvetica_Now_Text_Medium',sans-serif]"
+              style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+            >
+              <GlitchPrice text="Pre Order" neverReveal={false} loop={false} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsFavourite(!isFavourite)}
+              className="w-full py-4 rounded-full border border-neutral-300 hover:border-[#111111] bg-white text-[#111111] text-[16px] font-medium flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer"
+            >
+              <span>Favourite</span>
+              <Heart
+                className={`w-5 h-5 transition-colors ${
+                  isFavourite ? 'fill-rose-500 text-rose-500' : 'text-[#111111]'
+                }`}
+              />
+            </button>
+          )}
         </div>
 
         {/* 1. Description & Style Block (strictly matching Image 1) */}
@@ -763,7 +809,7 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
             className="text-[16px] sm:text-[17px] font-bold text-[#111111] font-['Helvetica_Now_Text_Medium',sans-serif]"
             style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
           >
-            Delivery by {deliveryDateFormatted}
+            {!product.inStock ? `Delivery: ${PRE_ORDER_DELIVERY_LABEL}` : `Delivery by ${deliveryDateFormatted}`}
           </h3>
           <div className="flex items-center justify-between mt-1 text-[14px]">
             <span className="text-[#707072]">
@@ -935,8 +981,8 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
           </h3>
 
           <div className="flex gap-3.5 sm:gap-4 overflow-x-auto pb-4 scrollbar-none snap-x snap-mandatory -mx-4 px-4 sm:-mx-6 sm:px-6 scroll-px-4 sm:scroll-px-6 after:shrink-0 after:w-4 sm:after:w-6 after:content-['']">
-            {(allCatalog.filter((p) => p.itemId !== product.itemId).length > 0
-              ? allCatalog.filter((p) => p.itemId !== product.itemId)
+            {(allCatalog.filter((p) => p.itemId !== product.itemId && p.inStock !== false && !p.isHidden && !p.hidden).length > 0
+              ? allCatalog.filter((p) => p.itemId !== product.itemId && p.inStock !== false && !p.isHidden && !p.hidden)
               : allCatalog
             ).map((item, idx) => {
               const isFav = wishlistMap[item.itemId];
@@ -1416,7 +1462,9 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
                 {/* Size Grid Options */}
                 <div className="mt-5">
                   <div className="flex items-center justify-between mb-3">
-                    <span className="text-[14px] text-[#707072]">Choose your size to add to bag</span>
+                    <span className="text-[14px] text-[#707072]">
+                      {!product.inStock ? 'Choose your size to pre-order' : 'Choose your size to add to bag'}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
@@ -1431,18 +1479,19 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
                   <div className="grid grid-cols-4 gap-2.5">
                     {product.availableSizes?.map((size) => {
                       const hasStock = checkSizeHasStock(size);
+                      const allowSelect = !product.inStock || hasStock;
                       const isSelected = selectedSize === size;
                       return (
                         <button
                           key={size}
                           type="button"
-                          disabled={!hasStock}
+                          disabled={!allowSelect}
                           onClick={() => {
-                            if (!hasStock) return;
+                            if (!allowSelect) return;
                             handleSelectSizeInDrawer(size);
                           }}
                           className={`py-3 rounded-[8px] text-[15px] font-medium transition-all ${
-                            !hasStock
+                            !allowSelect
                               ? 'border border-neutral-200 text-neutral-300 line-through cursor-not-allowed bg-neutral-50 select-none'
                               : isSelected
                               ? 'border-2 border-[#111111] bg-white text-[#111111] shadow-xs cursor-pointer active:scale-95'

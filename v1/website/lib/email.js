@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { PRE_ORDER_DELIVERY_LABEL } from './deliveryDate.js';
 
 export const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.hostinger.com',
@@ -65,6 +66,7 @@ export async function sendOrderConfirmationEmail(order) {
   const orderId = order.orderNumber || order.orderId;
   const customerName = customer.name || customer.fullName || 'Customer';
   const items = Array.isArray(order.items) ? order.items : [];
+  const isPreOrderOrder = Boolean(order.isPreOrder || items.some((it) => it.isPreOrder));
   const total = Number(order.totalAmount || order.orderTotal || 0);
   const isPartialCod = order.payment?.method === 'partial_cod' || String(order.paymentMethod || '').toLowerCase() === 'partial_cod';
   const advancePaid = isPartialCod ? Number(order.payment?.advancePaid ?? 200) : total;
@@ -74,7 +76,9 @@ export async function sendOrderConfirmationEmail(order) {
   const baseDate = order.createdAt ? new Date(order.createdAt) : new Date();
   const edd = new Date(baseDate);
   edd.setDate(edd.getDate() + 3);
-  const expectedDateDisplay = order.estimatedDelivery || edd.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' });
+  const expectedDateDisplay = isPreOrderOrder
+    ? PRE_ORDER_DELIVERY_LABEL
+    : (order.estimatedDelivery || edd.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' }));
 
   const awbCode = order.delhivery?.waybill || order.shiprocket?.awbCode;
   const isAwbAssigned = Boolean(
@@ -114,16 +118,16 @@ export async function sendOrderConfirmationEmail(order) {
                   ${it.name || 'Aesthetx Ways Apparel'}
                 </div>
                 <div style="font-size: 13.5px; color: #707072; margin-bottom: 2px;">
-                  Premium Streetwear Edition
+                  ${it.isPreOrder || isPreOrderOrder ? 'Sold Out • Pre-Order Reserved' : 'Premium Streetwear Edition'}
                 </div>
                 <div style="font-size: 13.5px; color: #707072; margin-bottom: 2px;">
-                  Usually ships in 1-2 days
+                  ${it.isPreOrder || isPreOrderOrder ? 'Pre-Order • Ships once back in stock' : 'Usually ships in 1-2 days'}
                 </div>
                 <div style="font-size: 13.5px; color: #707072; margin-bottom: 6px;">
                   Easy Exchange & Return
                 </div>
                 <div style="font-size: 14px; font-weight: 500; color: #111111;">
-                  Size ${it.size || 'OS'}${itemQty > 1 ? ` (Qty: ${itemQty})` : ''}
+                  Size ${it.size || 'OS'}${itemQty > 1 ? ` (Qty: ${itemQty})` : ''}${it.isPreOrder || isPreOrderOrder ? ' <span style="color: #b07800; font-weight: 600;">• Pre-Order</span>' : ''}
                 </div>
               </td>
             </tr>
@@ -187,7 +191,7 @@ export async function sendOrderConfirmationEmail(order) {
                     <img src="https://aesthetxways.com/logo.png" alt="Aesthetx Ways" style="height: 32px; width: auto; max-width: 140px; display: block; border: 0;" />
                   </td>
                   <td align="right" style="vertical-align: middle;">
-                    <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: #707072; text-transform: uppercase;">CONFIRMED</span>
+                    <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: #707072; text-transform: uppercase;">${isPreOrderOrder ? 'PRE-ORDER CONFIRMED' : 'CONFIRMED'}</span>
                   </td>
                 </tr>
               </table>
@@ -201,8 +205,14 @@ export async function sendOrderConfirmationEmail(order) {
                 Thank you, ${customerName}!
               </h1>
               <div style="font-size: 13.5px; color: #707072; margin: 0;">
-                Order ID: <strong>#${orderId}</strong>
+                ${isPreOrderOrder ? 'Pre-Order ID' : 'Order ID'}: <strong>#${orderId}</strong>
               </div>
+              ${isPreOrderOrder ? `
+              <div style="margin-top: 10px;">
+                <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background-color: #fffbeb; border: 1px solid #fde68a; color: #b07800; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;">
+                  Pre-Order Reserved
+                </span>
+              </div>` : ''}
             </td>
           </tr>
 
@@ -210,7 +220,7 @@ export async function sendOrderConfirmationEmail(order) {
           <tr>
             <td bgcolor="#ffffff" style="padding-bottom: 28px; background-color: #ffffff;">
               <div style="font-size: 12px; font-weight: 600; color: #047857; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px;">
-                EXPECTED DELIVERY DATE
+                ${isPreOrderOrder ? 'PRE-ORDER EXPECTED DELIVERY' : 'EXPECTED DELIVERY DATE'}
               </div>
               <div style="font-size: 22px; font-weight: 600; color: #111111; letter-spacing: -0.02em;">
                 ${expectedDateDisplay}
@@ -335,7 +345,7 @@ export async function sendOrderConfirmationEmail(order) {
           <tr>
             <td bgcolor="#ffffff" style="padding-bottom: 16px; background-color: #ffffff;">
               <div style="font-size: 20px; font-weight: 600; color: #111111;">
-                ${items.length} ${items.length === 1 ? 'item' : 'items'}
+                ${items.length} ${isPreOrderOrder ? (items.length === 1 ? 'pre-order item' : 'pre-order items') : (items.length === 1 ? 'item' : 'items')}
               </div>
             </td>
           </tr>
@@ -403,7 +413,7 @@ export async function sendOrderConfirmationEmail(order) {
   const mailOptions = {
     from,
     to,
-    subject: `Order Confirmed: #${orderId} — Aesthetx Ways`,
+    subject: `${isPreOrderOrder ? 'Pre-Order Confirmed' : 'Order Confirmed'}: #${orderId} — Aesthetx Ways`,
     html,
   };
 

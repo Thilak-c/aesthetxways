@@ -61,6 +61,7 @@ export function addToCart(productItem) {
   if (existingIdx > -1) {
     updated = [...current];
     updated[existingIdx].quantity = (updated[existingIdx].quantity || 1) + norm.quantity;
+    if (norm.isPreOrder) updated[existingIdx].isPreOrder = true;
   } else {
     updated = [
       ...current,

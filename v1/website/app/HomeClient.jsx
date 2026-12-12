@@ -6,8 +6,10 @@ import Link from 'next/link';
 import { ShoppingBag, Search, ClipboardList, ChevronLeft, ChevronRight, ChevronDown, X, Plus } from 'lucide-react';
 import { gsap } from 'gsap';
 import { getCachedVideo, getCachedImage } from '@/lib/mediaCache';
+import { isProductStockOut } from '@/lib/productStatus';
 import FallbackImage from '@/components/FallbackImage';
 import Footer from '@/components/Footer';
+import GlitchPrice from '@/components/GlitchPrice';
 
 // Standalone component to animate individual item on a stagger delay
 function FlyingItem({ image, coords, index, total, onComplete }) {
@@ -324,11 +326,17 @@ export default function HomeClient({ initialProducts = [], initialBanners = [] }
     fetchProducts();
   }, [searchQuery]);
 
-  // Derive categories from fetched products and sort them with custom order (Caps at top, Shoes at bottom)
+  // Derive categories from active/in-stock products only, plus Stock Out if any inactive/out-of-stock exist
   const categories = (() => {
     const catSet = new Set();
     let hasUncategorized = false;
-    allProducts.forEach(p => {
+    let hasStockOut = false;
+
+    allProducts.forEach((p) => {
+      if (isProductStockOut(p)) {
+        hasStockOut = true;
+        return;
+      }
       if (p.category) {
         catSet.add(p.category);
       } else {
@@ -370,6 +378,9 @@ export default function HomeClient({ initialProducts = [], initialBanners = [] }
 
     if (hasUncategorized) {
       sortedCats.push('Uncategorized');
+    }
+    if (hasStockOut) {
+      sortedCats.push('Stock Out');
     }
     return ['All', ...sortedCats];
   })();
@@ -416,7 +427,7 @@ export default function HomeClient({ initialProducts = [], initialBanners = [] }
     return () => observer.disconnect();
   }, [loading, allProducts, categories]);
 
-  // Derive sorted products based on active filters and sorting
+  // Derive sorted products and separate active products from inactive / stock-out products
   const sortedProducts = products.length > 0
     ? [...products].sort((a, b) => {
         if (sortBy === 'low-to-high') {
@@ -428,6 +439,9 @@ export default function HomeClient({ initialProducts = [], initialBanners = [] }
         return 0; // default
       })
     : [];
+
+  const activeProducts = sortedProducts.filter((p) => !isProductStockOut(p));
+  const stockOutProducts = sortedProducts.filter((p) => isProductStockOut(p));
 
   // Load cart count
   useEffect(() => {
@@ -461,7 +475,8 @@ export default function HomeClient({ initialProducts = [], initialBanners = [] }
   }, [searchOpen]);
 
   // Premium helper to render product card cleanly and without code duplication
-  const renderProductCard = (product) => {
+  const renderProductCard = (product, { isStockOut = false } = {}) => {
+    const outOfStock = isStockOut || isProductStockOut(product);
     const hasAlternativeImage = product.otherImages && product.otherImages.length > 0;
     const altImageUrl = hasAlternativeImage
       ? getCachedImage(`${product.itemId}-other-0`, product.otherImages[0])
@@ -475,27 +490,40 @@ export default function HomeClient({ initialProducts = [], initialBanners = [] }
             alt={product.name}
             className={`absolute inset-0 w-full h-full object-cover transition-all duration-700 ease-out group-hover:scale-[1.02] ${
               hasAlternativeImage ? 'group-hover:opacity-0' : ''
-            }`}
+            } ${outOfStock ? 'opacity-70 grayscale-[30%]' : ''}`}
           />
           {hasAlternativeImage && (
             <FallbackImage
               src={altImageUrl}
               alt={`${product.name} Alternate View`}
-              className="absolute inset-0 w-full h-full object-cover opacity-0 group-hover:opacity-100 group-hover:scale-[1.02] transition-all duration-700 ease-out pointer-events-none"
+              className={`absolute inset-0 w-full h-full object-cover opacity-0 group-hover:opacity-100 group-hover:scale-[1.02] transition-all duration-700 ease-out pointer-events-none ${
+                outOfStock ? 'grayscale-[30%]' : ''
+              }`}
             />
           )}
-          {product.inStock ? (
+          {!outOfStock ? (
             <div className="absolute top-2 left-2 z-10 pointer-events-none opacity-20 group-hover:opacity-40 transition-opacity duration-300">
 
             </div>
           ) : (
-            <div className="absolute top-2 left-2 bg-black text-white text-[7px] tracking-wider uppercase font-semibold px-1.5 py-0.5 rounded-[1px] z-10">
-              Out of Stock
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-black/40 backdrop-blur-[1px] select-none px-3">
+              <span className="font-lovelo-black text-white text-xl sm:text-2xl md:text-[28px] lg:text-[32px] font-extrabold tracking-[0.16em] drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)] text-center pointer-events-none">
+                Sold OUT
+              </span>
+              {product.preOrderEnabled ? (
+                <span className="px-3.5 py-1.5 md:px-4 md:py-2 rounded-full bg-white text-[#111111] group-hover:bg-zinc-100 text-[9px] md:text-[11px] font-bold uppercase tracking-[0.14em] shadow-md transition-all group-hover:scale-105">
+                  <GlitchPrice text="Pre Order" neverReveal={false} loop={false} />
+                </span>
+              ) : (
+                <span className="text-white/95 text-[10px] md:text-[11px] font-bold uppercase tracking-[0.18em] drop-shadow-[0_1px_6px_rgba(0,0,0,0.5)] text-center pointer-events-none">
+                  Soon On
+                </span>
+              )}
             </div>
           )}
 
           {/* Quick Add '+' Button */}
-          {product.inStock && (
+          {!outOfStock && (
             <button
               onClick={(e) => {
                 e.preventDefault();
@@ -830,46 +858,69 @@ export default function HomeClient({ initialProducts = [], initialBanners = [] }
           </div>
         ) : (
           /* Products Grid with Layout Toggling and Premium Swapping Hover Preview */
-          // Group products by category and render each category in its own section
-          categories.filter(cat => cat !== 'All').map((categoryName) => {
-            // Filter products client-side by categoryName
-            const categoryProducts = sortedProducts.filter(p => {
-              const pCat = (p.category || '').toLowerCase().trim();
-              const norm = categoryName.toLowerCase().trim();
-              if (norm === 'uncategorized' && !pCat) {
-                return true;
-              }
-              if (norm === 'apparel' || norm === 'apparel / clothing') {
-                return pCat === 'apparel' || pCat === 'apparel / clothing';
-              }
-              return pCat === norm;
-            });
+          // Group active products by category and place inactive/out-of-stock products in Stock Out section
+          <>
+            {categories.filter(cat => cat !== 'All' && cat !== 'Stock Out').map((categoryName) => {
+              // Filter active products client-side by categoryName
+              const categoryProducts = activeProducts.filter(p => {
+                const pCat = (p.category || '').toLowerCase().trim();
+                const norm = categoryName.toLowerCase().trim();
+                if (norm === 'uncategorized' && !pCat) {
+                  return true;
+                }
+                if (norm === 'apparel' || norm === 'apparel / clothing') {
+                  return pCat === 'apparel' || pCat === 'apparel / clothing';
+                }
+                return pCat === norm;
+              });
 
-            if (categoryProducts.length === 0) return null;
+              if (categoryProducts.length === 0) return null;
 
-            return (
-              <div 
-                key={categoryName} 
-                id={`category-section-${categoryName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`} 
+              return (
+                <div 
+                  key={categoryName} 
+                  id={`category-section-${categoryName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`} 
+                  className="mb-14 md:mb-16 last:mb-0 scroll-mt-24"
+                >
+                  {/* Premium Divider & Section Header */}
+                  <div className="flex items-center justify-between py-2 mb-5 border-b border-zinc-100">
+                    <h2 className="text-[11px] md:text-[14px] tracking-widest uppercase font-bold text-black font-lovelo-black">
+                      {categoryName === 'Apparel / Clothing' ? 'APPAREL' : categoryName.toUpperCase()}
+                    </h2>
+                    <span className="text-[9px] md:text-[11px] text-zinc-400 uppercase tracking-wider font-semibold">
+                      {categoryProducts.length} {categoryProducts.length === 1 ? 'item' : 'items'}
+                    </span>
+                  </div>
+                  <div className={`grid gap-x-3 md:gap-x-5 transition-all duration-300 ease-in-out ${
+                    layoutView === 'grid' ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-y-6 md:gap-y-10' : 'grid-cols-1 md:grid-cols-2 gap-y-10'
+                  } ${isChangingLayout ? 'opacity-0 scale-95 pointer-events-none' : 'opacity-100 scale-100'} animate-slide-up-fade`}>
+                    {categoryProducts.map((p) => renderProductCard(p))}
+                  </div>
+                </div>
+              );
+            })}
+
+            {stockOutProducts.length > 0 && (
+              <div
+                id="category-section-stock-out"
                 className="mb-14 md:mb-16 last:mb-0 scroll-mt-24"
               >
-                {/* Premium Divider & Section Header */}
                 <div className="flex items-center justify-between py-2 mb-5 border-b border-zinc-100">
-                  <h2 className="text-[11px] md:text-[14px] tracking-widest uppercase font-bold text-black font-lovelo-black">
-                    {categoryName === 'Apparel / Clothing' ? 'APPAREL' : categoryName.toUpperCase()}
+                  <h2 className="text-[11px] md:text-[14px] tracking-widest uppercase font-bold text-zinc-500 font-lovelo-black">
+                    STOCK OUT
                   </h2>
                   <span className="text-[9px] md:text-[11px] text-zinc-400 uppercase tracking-wider font-semibold">
-                    {categoryProducts.length} {categoryProducts.length === 1 ? 'item' : 'items'}
+                    {stockOutProducts.length} {stockOutProducts.length === 1 ? 'item' : 'items'}
                   </span>
                 </div>
                 <div className={`grid gap-x-3 md:gap-x-5 transition-all duration-300 ease-in-out ${
                   layoutView === 'grid' ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-y-6 md:gap-y-10' : 'grid-cols-1 md:grid-cols-2 gap-y-10'
                 } ${isChangingLayout ? 'opacity-0 scale-95 pointer-events-none' : 'opacity-100 scale-100'} animate-slide-up-fade`}>
-                  {categoryProducts.map(renderProductCard)}
+                  {stockOutProducts.map((p) => renderProductCard(p, { isStockOut: true }))}
                 </div>
               </div>
-            );
-          })
+            )}
+          </>
         )}
 
         {/* End of Products Indicator */}

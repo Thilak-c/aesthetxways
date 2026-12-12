@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { getRazorpayConfig } from '../lib/razorpay.js';
+import { isProductStockOut, normalizeStoreProduct } from '../lib/productStatus.js';
+import { computeDeliveryEstimate, isFutureDeliveryEtd } from '../lib/deliveryDate.js';
 
 // 1. Tiered Shipping & Grand Total logic
 function calculateOrderTotals(cartItems) {
@@ -163,4 +165,63 @@ test('getRazorpayConfig: uses test keys in development and live keys in producti
       else process.env[key] = val;
     }
   }
+});
+
+test('isProductStockOut & normalizeStoreProduct: marks inactive/hidden or 0-stock items as Stock Out', () => {
+  const inactiveHidden = normalizeStoreProduct({
+    _id: '1',
+    name: 'Hidden Tee',
+    price: 999,
+    hidden: true,
+    isHidden: true,
+    inStock: false,
+    sizeStock: { S: 5, M: 5 },
+  });
+  assert.equal(inactiveHidden.inStock, false);
+  assert.equal(inactiveHidden.isStockOut, true);
+  assert.equal(isProductStockOut(inactiveHidden), true);
+
+  const zeroStock = normalizeStoreProduct({
+    _id: '2',
+    name: 'Sold Out Jeans',
+    price: '₹1,299',
+    hidden: false,
+    sizeStock: { S: 0, M: 0 },
+  });
+  assert.equal(zeroStock.price, 1299);
+  assert.equal(zeroStock.inStock, false);
+  assert.equal(isProductStockOut(zeroStock), true);
+
+  const activeItem = normalizeStoreProduct({
+    _id: '3',
+    name: 'Active Hoodie',
+    price: 2399,
+    hidden: false,
+    inStock: true,
+    sizeStock: { M: 2, L: 0 },
+  });
+  assert.equal(activeItem.inStock, true);
+  assert.equal(activeItem.isStockOut, false);
+  assert.equal(isProductStockOut(activeItem), false);
+});
+
+test('deliveryDate: adds 2 handling days to courier TAT and rejects past saved ETD dates', () => {
+  const dec13 = new Date('2026-12-13T10:00:00+05:30');
+  const est = computeDeliveryEstimate({
+    courierDays: 4,
+    expectedDeliveryYmd: '2026-12-19',
+    now: dec13,
+  });
+  assert.equal(est.dispatchYmd, '2026-12-15');
+  assert.equal(est.estimatedYmd, '2026-12-19');
+  assert.equal(est.formattedDate, 'Dec 19, 2026');
+  assert.equal(est.totalDays, 6);
+
+  const fallbackEst = computeDeliveryEstimate({ courierDays: 3, now: dec13 });
+  assert.equal(fallbackEst.estimatedYmd, '2026-12-18');
+  assert.equal(fallbackEst.formattedDate, 'Dec 18, 2026');
+
+  assert.equal(isFutureDeliveryEtd('Oct 24, 2026', dec13), false);
+  assert.equal(isFutureDeliveryEtd('3-5 business days', dec13), false);
+  assert.equal(isFutureDeliveryEtd('Dec 19, 2026', dec13), true);
 });

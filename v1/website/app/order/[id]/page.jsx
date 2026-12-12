@@ -1,5 +1,6 @@
 import React from 'react';
 import { getDb, initDb } from '@/lib/mongodb';
+import { enrichOrderPreOrderState } from '@/lib/products';
 import { ObjectId } from 'mongodb';
 import OrderTrackingClient from '@/components/order/OrderTrackingClient';
 
@@ -51,7 +52,8 @@ async function getOrder(orderId) {
     if (!order) return null;
 
     // Serialize MongoDB objects (ObjectId, Date) for Server Component -> Client Component boundary
-    return JSON.parse(JSON.stringify(order));
+    const serialized = JSON.parse(JSON.stringify(order));
+    return await enrichOrderPreOrderState(serialized);
   } catch (error) {
     console.error('Error fetching order on server:', error);
     return null;

@@ -113,6 +113,7 @@ function normalizeProduct(p) {
     },
     hidden: Boolean(p.hidden ?? p.isHidden),
     isHidden: Boolean(p.hidden ?? p.isHidden),
+    preOrderEnabled: Boolean(p.preOrderEnabled ?? p.allowPreOrder ?? false),
     featured: Boolean(p.featured ?? p.isTopSeller),
     isTopSeller: Boolean(p.featured ?? p.isTopSeller),
     createdAt: p.createdAt || new Date(),
@@ -172,6 +173,7 @@ export async function POST(request) {
       seo = {},
       features = [],
       hidden = false,
+      preOrderEnabled = false,
       featured = false,
     } = body;
 
@@ -286,6 +288,7 @@ export async function POST(request) {
       },
       hidden: Boolean(hidden),
       isHidden: Boolean(hidden),
+      preOrderEnabled: Boolean(hidden) ? Boolean(preOrderEnabled) : false,
       featured: Boolean(featured),
       isTopSeller: Boolean(featured),
       isDeleted: false,
@@ -388,6 +391,12 @@ export async function PATCH(request) {
 
     if (updates.hidden !== undefined) {
       updates.isHidden = Boolean(updates.hidden);
+      if (!updates.isHidden && updates.preOrderEnabled === undefined) {
+        updates.preOrderEnabled = false;
+      }
+    }
+    if (updates.preOrderEnabled !== undefined) {
+      updates.preOrderEnabled = Boolean(updates.preOrderEnabled);
     }
     if (updates.featured !== undefined) {
       updates.isTopSeller = Boolean(updates.featured);

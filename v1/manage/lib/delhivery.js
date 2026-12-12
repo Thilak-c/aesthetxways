@@ -1,7 +1,7 @@
 // Delhivery Production Logistics Client for Aesthetx Ways
 import { getDb } from './mongodb.js';
 
-const DELHIVERY_API_KEY = process.env.DELHIVERY_API_KEY || '1a34c296bed5e581c0ff8703cef40fbdc8467c0e';
+const DELHIVERY_API_KEY = process.env.DELHIVERY_API_KEY || 'c7e21f6e1bb2d68e0ec7cfa6e16b2b74048836aa';
 const DELHIVERY_BASE_URL = (process.env.DELHIVERY_BASE_URL || 'https://track.delhivery.com').replace(/\/+$/, '');
 const DELHIVERY_CLIENT = 'FLOWIFY B2C';
 const DEFAULT_PICKUP_LOCATION = process.env.DELHIVERY_PATNA_HUB || 'Aesthetx Ways Patna Hub';
@@ -141,14 +141,14 @@ const rateCache = new Map();
 /**
  * Calculates genuine live shipping charges from Delhivery Rate Calculator API
  */
-export async function getDelhiveryRate({ destPincode, originPincode = '800001', weightGrams = 450, paymentMode = 'prepaid', codAmount = 0 }) {
+export async function getDelhiveryRate({ destPincode, originPincode = '800001', weightGrams = 280, paymentMode = 'prepaid', codAmount = 0 }) {
   const dPin = String(destPincode || '').trim();
   const oPin = String(originPincode || '800001').trim();
   if (!dPin || dPin.length !== 6) return null;
 
   const isCod = String(paymentMode || '').toLowerCase().includes('cod');
   const pt = isCod ? 'COD' : 'Pre-paid';
-  const cgm = Math.max(450, Number(weightGrams) || 450);
+  const cgm = Math.max(250, Number(weightGrams) || 280);
   const cod = isCod ? Math.max(0, Number(codAmount) || 0) : 0;
 
   const cacheKey = `${dPin}_${oPin}_${cgm}_${pt}_${cod}`;
@@ -246,10 +246,10 @@ export async function createDelhiveryShipment(order, waybill = null) {
   const productsDesc = (order.items || []).map((i) => `${i.name} (Qty: ${i.quantity || 1})`).join(', ') || 'Apparel';
   const totalItemCount = (order.items || []).reduce((sum, item) => sum + Number(item.quantity || 1), 0);
   const calculatedWeight = (order.items || []).reduce((sum, item) => {
-    const itemWeight = Number(item.weight || item.shipping?.weight || 450);
+    const itemWeight = Number(item.weight || item.shipping?.weight || 280);
     return sum + (itemWeight * Number(item.quantity || 1));
   }, 0);
-  const packageWeight = Number(order.packageWeight || order.weight || calculatedWeight) || 450;
+  const packageWeight = Number(order.packageWeight || order.weight || calculatedWeight) || 280;
 
   const payloadData = {
     shipments: [

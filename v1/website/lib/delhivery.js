@@ -1,7 +1,8 @@
 // Delhivery Production Logistics Client for Aesthetx Ways
 import { getDb } from './mongodb.js';
+import { HANDLING_DAYS, addDaysToYmd, computeDeliveryEstimate, getTodayIstYmd } from './deliveryDate.js';
 
-const DELHIVERY_API_KEY = process.env.DELHIVERY_API_KEY || '1a34c296bed5e581c0ff8703cef40fbdc8467c0e';
+const DELHIVERY_API_KEY = process.env.DELHIVERY_API_KEY || 'c7e21f6e1bb2d68e0ec7cfa6e16b2b74048836aa';
 const DELHIVERY_BASE_URL = (process.env.DELHIVERY_BASE_URL || 'https://track.delhivery.com').replace(/\/+$/, '');
 const DELHIVERY_CLIENT = 'FLOWIFY B2C';
 const DEFAULT_PICKUP_LOCATION = process.env.DELHIVERY_PATNA_HUB || 'Aesthetx Ways Patna Hub';
@@ -39,15 +40,38 @@ export async function checkDelhiveryServiceability(deliveryPincode, pickupPincod
     // Ignore fallback failure
   }
 
-  try {
-    const res = await fetch(`${DELHIVERY_BASE_URL}/c/api/pin-codes/json/?filter_codes=${encodeURIComponent(pin)}`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Token ${DELHIVERY_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-    });
+  const fallbackEstimate = computeDeliveryEstimate();
 
+  try {
+    const originPin = String(pickupPincode || '800001').trim();
+    const dispatchYmd = addDaysToYmd(getTodayIstYmd(), HANDLING_DAYS);
+
+    const [pinResSettled, tatResSettled] = await Promise.allSettled([
+      fetch(`${DELHIVERY_BASE_URL}/c/api/pin-codes/json/?filter_codes=${encodeURIComponent(pin)}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Token ${DELHIVERY_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        cache: 'no-store',
+      }),
+      fetch(
+        `${DELHIVERY_BASE_URL}/api/dc/expected_tat?origin_pin=${encodeURIComponent(originPin)}&destination_pin=${encodeURIComponent(pin)}&mot=S&pdt=B2C&expected_pickup_date=${encodeURIComponent(`${dispatchYmd} 14:00`)}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Token ${DELHIVERY_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          cache: 'no-store',
+        }
+      ),
+    ]);
+
+    if (pinResSettled.status !== 'fulfilled') {
+      throw pinResSettled.reason;
+    }
+    const res = pinResSettled.value;
     if (!res.ok) {
       throw new Error(`Delhivery serviceability HTTP ${res.status}`);
     }
@@ -67,6 +91,25 @@ export async function checkDelhiveryServiceability(deliveryPincode, pickupPincod
       };
     }
 
+    let tatDays = null;
+    let tatExpectedDate = '';
+    if (tatResSettled.status === 'fulfilled' && tatResSettled.value?.ok) {
+      try {
+        const tatJson = await tatResSettled.value.json();
+        if (tatJson?.success && tatJson?.data) {
+          tatDays = Number(tatJson.data.tat) || null;
+          tatExpectedDate = tatJson.data.expected_delivery_date || '';
+        }
+      } catch {
+        // Ignore TAT parse failure and fall back to default transit days
+      }
+    }
+
+    const estimate = computeDeliveryEstimate({
+      courierDays: tatDays || undefined,
+      expectedDeliveryYmd: tatExpectedDate,
+    });
+
     const isPrepaid = deliveryCode.pre_paid === 'Y' || deliveryCode.pickup === 'Y';
     const isCod = deliveryCode.cod === 'Y' || deliveryCode.cash === 'Y';
     const city = deliveryCode.city || deliveryCode.district || postCity || '';
@@ -79,8 +122,11 @@ export async function checkDelhiveryServiceability(deliveryPincode, pickupPincod
       city,
       state,
       sortCode,
-      etd: '3-5 Business Days',
-      estimatedDays: '3-5',
+      etd: estimate.formattedDate,
+      estimatedDate: estimate.estimatedYmd,
+      courierDays: estimate.courierDays,
+      handlingDays: estimate.handlingDays,
+      estimatedDays: estimate.totalDays,
       courierName: 'Delhivery Surface Express',
       codAvailable: isCod,
       prepaidAvailable: isPrepaid,
@@ -96,8 +142,11 @@ export async function checkDelhiveryServiceability(deliveryPincode, pickupPincod
       pincode: pin,
       city: postCity || 'India',
       state: postState || '',
-      etd: '3-5 Business Days',
-      estimatedDays: '3-5',
+      etd: fallbackEstimate.formattedDate,
+      estimatedDate: fallbackEstimate.estimatedYmd,
+      courierDays: fallbackEstimate.courierDays,
+      handlingDays: fallbackEstimate.handlingDays,
+      estimatedDays: fallbackEstimate.totalDays,
       courierName: 'Delhivery Surface Express',
       codAvailable: true,
       courierCount: 1,

@@ -32,14 +32,27 @@ export async function GET(request) {
 
     if (query) {
       const q = query.trim();
-      filter.$or = [
-        { orderId: { $regex: q, $options: 'i' } },
-        { orderNumber: { $regex: q, $options: 'i' } },
-        { legacyOrderId: { $regex: q, $options: 'i' } },
-        { 'customer.name': { $regex: q, $options: 'i' } },
-        { 'customer.mobile': { $regex: q, $options: 'i' } },
-        { 'customer.email': { $regex: q, $options: 'i' } },
-      ];
+      const searchCond = {
+        $or: [
+          { orderId: { $regex: q, $options: 'i' } },
+          { orderNumber: { $regex: q, $options: 'i' } },
+          { legacyOrderId: { $regex: q, $options: 'i' } },
+          { 'customer.name': { $regex: q, $options: 'i' } },
+          { 'customer.mobile': { $regex: q, $options: 'i' } },
+          { 'customer.email': { $regex: q, $options: 'i' } },
+          { 'items.name': { $regex: q, $options: 'i' } },
+          { 'items.size': { $regex: q, $options: 'i' } },
+          { 'delhivery.waybill': { $regex: q, $options: 'i' } },
+          { 'shiprocket.awbCode': { $regex: q, $options: 'i' } },
+          { trackingNumber: { $regex: q, $options: 'i' } },
+        ],
+      };
+      if (filter.$or) {
+        filter.$and = [{ $or: filter.$or }, searchCond];
+        delete filter.$or;
+      } else {
+        filter.$or = searchCond.$or;
+      }
     }
 
     const orders = await db
@@ -47,6 +60,55 @@ export async function GET(request) {
       .find(filter)
       .limit(200)
       .toArray();
+
+    // Identify Stock Out / inactive products so any pre-order (including historical ones) is tagged cleanly
+    const productsList = await db
+      .collection('products')
+      .find(
+        { isDeleted: { $ne: true } },
+        { projection: { itemId: 1, slug: 1, hidden: 1, isHidden: 1, inStock: 1, sizeStock: 1, currentStock: 1 } }
+      )
+      .toArray();
+
+    const stockOutIds = new Set();
+    for (const p of productsList) {
+      const sizeVals = p.sizeStock && typeof p.sizeStock === 'object' ? Object.values(p.sizeStock).map((v) => Number(v) || 0) : [];
+      const isOut =
+        p.hidden === true ||
+        p.isHidden === true ||
+        p.inStock === false ||
+        (typeof p.currentStock === 'number' && p.currentStock <= 0) ||
+        (sizeVals.length > 0 && sizeVals.every((v) => v <= 0));
+      if (isOut) {
+        [p.itemId, p.slug, p._id].filter(Boolean).forEach((id) => stockOutIds.add(String(id)));
+      }
+    }
+
+    for (const ord of orders) {
+      const fStatus = String(ord.fulfillmentStatus || ord.status || '').toLowerCase().trim();
+      const isReleased =
+        ord.preOrderReleased === true ||
+        ['pickup_scheduled', 'manifested', 'picked_up', 'in_transit', 'shipped', 'out_for_delivery', 'delivered', 'rto', 'cancelled', 'canceled'].includes(fStatus);
+      if (isReleased) {
+        ord.isPreOrder = false;
+        if (Array.isArray(ord.items)) {
+          ord.items = ord.items.map((it) => ({ ...it, isPreOrder: false }));
+        }
+        continue;
+      }
+      if (Array.isArray(ord.items)) {
+        ord.items = ord.items.map((it) => {
+          const candidates = [it.productId, it.itemId, it.id, it._id].filter(Boolean).map(String);
+          if (it.isPreOrder || candidates.some((id) => stockOutIds.has(id))) {
+            return { ...it, isPreOrder: true };
+          }
+          return it;
+        });
+      }
+      if (ord.isPreOrder || (Array.isArray(ord.items) && ord.items.some((it) => it.isPreOrder))) {
+        ord.isPreOrder = true;
+      }
+    }
 
     // Strict descending sort so newest orders are always at the top
     orders.sort((a, b) => {
@@ -69,9 +131,9 @@ export async function GET(request) {
             const codAmt = isPartial ? Number(ord.payment?.balanceDue ?? ord.balanceDue ?? 0) : (isFullCod ? Number(ord.orderTotal || ord.totalAmount || 0) : 0);
             const totalUnits = (ord.items || []).reduce((s, it) => s + (Number(it.quantity) || 1), 0) || 1;
             const orderWeight = (ord.items || []).reduce((s, it) => {
-              const itemW = Number(it.weight || it.shipping?.weight || 450);
+              const itemW = Number(it.weight || it.shipping?.weight || 280);
               return s + (itemW * (Number(it.quantity) || 1));
-            }, 0) || (totalUnits * 450);
+            }, 0) || (totalUnits * 280);
             try {
               const rate = await Promise.race([
                 getDelhiveryRate({
@@ -272,6 +334,16 @@ export async function PATCH(request) {
       pickupLocation,
       pickupAddress,
       tags,
+      preOrderReleased,
+      isPreOrder,
+      totalAmount,
+      orderTotal,
+      subtotal,
+      shippingFee,
+      discount,
+      advancePaid,
+      balanceDue,
+      pricing,
     } = body;
 
     if (!orderId) {
@@ -298,6 +370,21 @@ export async function PATCH(request) {
     if (pickupLocation !== undefined) updateFields.pickupLocation = pickupLocation;
     if (pickupAddress !== undefined) updateFields.pickupAddress = pickupAddress;
     if (tags !== undefined) updateFields.tags = tags;
+    if (preOrderReleased !== undefined) {
+      updateFields.preOrderReleased = Boolean(preOrderReleased);
+      if (Boolean(preOrderReleased)) {
+        updateFields.isPreOrder = false;
+      }
+    }
+    if (isPreOrder !== undefined) updateFields.isPreOrder = Boolean(isPreOrder);
+    if (totalAmount !== undefined) updateFields.totalAmount = Number(totalAmount);
+    if (orderTotal !== undefined) updateFields.orderTotal = Number(orderTotal);
+    if (subtotal !== undefined) updateFields.subtotal = Number(subtotal);
+    if (shippingFee !== undefined) updateFields.shippingFee = Number(shippingFee);
+    if (discount !== undefined) updateFields.discount = Number(discount);
+    if (advancePaid !== undefined) updateFields.advancePaid = Number(advancePaid);
+    if (balanceDue !== undefined) updateFields.balanceDue = Number(balanceDue);
+    if (pricing !== undefined) updateFields.pricing = pricing;
 
     const result = await db.collection('orders').updateOne(
       { orderId },

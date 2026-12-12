@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { useRouter, usePathname } from 'next/navigation';
 
 import { getCartItems } from './cart/cartStore';
+import { isProductStockOut } from '@/lib/productStatus';
 import LoginModal from './auth/LoginModal';
 
 export default function Header() {
@@ -14,6 +15,8 @@ export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchCatalog, setSearchCatalog] = useState([]);
+  const [isSearchLoading, setIsSearchLoading] = useState(false);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const searchInputRef = useRef(null);
   const router = useRouter();
@@ -29,6 +32,27 @@ export default function Header() {
     window.addEventListener('open-login-modal', handleOpenLogin);
     return () => window.removeEventListener('open-login-modal', handleOpenLogin);
   }, []);
+
+  // Lazy-load product catalog when Search drawer opens
+  useEffect(() => {
+    if (!searchOpen || searchCatalog.length > 0 || isSearchLoading) return;
+    let active = true;
+    setIsSearchLoading(true);
+    fetch('/api/products')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.success && Array.isArray(data.products)) {
+          setSearchCatalog(data.products);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsSearchLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [searchOpen, searchCatalog.length, isSearchLoading]);
 
   // Sync cart count reactively
   useEffect(() => {
@@ -432,8 +456,97 @@ export default function Header() {
           </button>
         </div>
 
-        {/* Full white canvas body */}
-        <div className="flex-1 w-full overflow-y-auto" />
+        {/* Search Results Canvas */}
+        <div className="flex-1 w-full overflow-y-auto">
+          {(() => {
+            const q = searchQuery.trim().toLowerCase();
+            if (!q) return null;
+            if (isSearchLoading && searchCatalog.length === 0) {
+              return (
+                <div className="w-full max-w-[960px] mx-auto px-4 sm:px-8 py-12 flex justify-center">
+                  <div className="w-5 h-5 border-2 border-[#111111] border-t-transparent rounded-full animate-spin" />
+                </div>
+              );
+            }
+            const matches = searchCatalog
+              .filter(
+                (p) =>
+                  (p.name || '').toLowerCase().includes(q) ||
+                  (p.category || '').toLowerCase().includes(q) ||
+                  (p.color || '').toLowerCase().includes(q) ||
+                  (p.itemId || '').toLowerCase().includes(q)
+              )
+              .slice(0, 12);
+
+            if (matches.length === 0) {
+              return (
+                <div className="w-full max-w-[960px] mx-auto px-4 sm:px-8 py-14 text-center">
+                  <p className="text-[15px] text-[#707072]">No products found for &ldquo;{searchQuery.trim()}&rdquo;.</p>
+                </div>
+              );
+            }
+
+            return (
+              <div className="w-full max-w-[960px] mx-auto px-4 sm:px-8 py-5 pb-16">
+                <p className="text-[12px] uppercase tracking-wider text-[#707072] font-semibold mb-4">
+                  Results ({matches.length})
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 sm:gap-5">
+                  {matches.map((p) => {
+                    const soldOut = isProductStockOut(p);
+                    const href = `/product/${p.itemId || p.slug || p._id}`;
+                    return (
+                      <Link
+                        key={p._id || p.itemId}
+                        href={href}
+                        onClick={() => {
+                          setSearchOpen(false);
+                          setSearchQuery('');
+                        }}
+                        className="group flex flex-col text-left"
+                      >
+                        <div className="relative w-full aspect-[4/5] bg-zinc-50 overflow-hidden rounded-[4px]">
+                          <img
+                            src={p.mainImage || '/logo.png'}
+                            alt={p.name}
+                            className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
+                              soldOut ? 'opacity-70 grayscale-[30%]' : ''
+                            }`}
+                          />
+                          {soldOut && (
+                            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/40 backdrop-blur-[1px] select-none px-2">
+                              <span className="font-lovelo-black text-white text-sm sm:text-base font-extrabold tracking-[0.14em] drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)] text-center">
+                                Sold OUT
+                              </span>
+                              {product.preOrderEnabled ? (
+                                <span className="px-3 py-1 rounded-full bg-white text-[#111111] text-[9px] font-bold uppercase tracking-[0.12em] shadow-sm">
+                                  Pre Order
+                                </span>
+                              ) : (
+                                <span className="text-white/95 text-[9px] font-bold uppercase tracking-[0.16em] drop-shadow-[0_1px_6px_rgba(0,0,0,0.5)] text-center">
+                                  Soon On
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <span className="mt-2 text-[12px] sm:text-[13px] font-medium text-[#111111] leading-snug line-clamp-2 group-hover:underline">
+                          {p.name}
+                        </span>
+                        <span className="text-[10px] text-zinc-400 uppercase tracking-wider mt-0.5">
+                          {p.category || 'Apparel'}
+                        </span>
+                        <span className="mt-1 text-[12px] sm:text-[13px] font-semibold text-[#111111]">
+                          ₹{Number(p.price || 0).toLocaleString('en-IN')}
+                        </span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+        </div>
       </div>
 
       {/* Global Login Modal */}

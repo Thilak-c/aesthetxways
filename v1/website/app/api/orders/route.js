@@ -4,6 +4,8 @@ import { getDb } from '@/lib/mongodb';
 import { createDelhiveryShipment } from '@/lib/delhivery';
 import { sendOrderConfirmationEmail } from '@/lib/email';
 import { getRazorpayConfig } from '@/lib/razorpay';
+import { PRE_ORDER_DELIVERY_LABEL } from '@/lib/deliveryDate';
+import { enrichOrderPreOrderState } from '@/lib/products';
 import crypto from 'crypto';
 
 export async function POST(request) {
@@ -54,8 +56,9 @@ export async function POST(request) {
     let orderId = sixDigitId;
 
     try {
-      // Validate stock in Convex with timeout
+      // Validate stock in Convex with timeout (skip for pre-order items)
       for (const item of items) {
+        if (item.isPreOrder) continue;
         try {
           const timeoutPromise = new Promise((_, reject) =>
             setTimeout(() => reject(new Error('timeout')), 2000)
@@ -155,7 +158,12 @@ export async function POST(request) {
               quantity: Number(it.quantity),
               size: it.size,
               image: it.image || '',
+              ...(it.isPreOrder ? { isPreOrder: true } : {}),
             })),
+            ...(items.some((it) => it.isPreOrder) ? { isPreOrder: true } : {}),
+            estimatedDelivery: items.some((it) => it.isPreOrder)
+              ? PRE_ORDER_DELIVERY_LABEL
+              : (customerDetails.deliveryEtd || '3-5 business days'),
             customer: {
               name: customerDetails.fullName || customerDetails.name,
               email: customerDetails.email,
@@ -395,7 +403,8 @@ export async function GET(request) {
       }
 
       if (order) {
-        return NextResponse.json({ success: true, order });
+        const enriched = await enrichOrderPreOrderState(JSON.parse(JSON.stringify(order)));
+        return NextResponse.json({ success: true, order: enriched });
       }
       return NextResponse.json({ success: false, error: 'Order not found' }, { status: 404 });
     }

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { initDb } from '@/lib/mongodb';
 
-const DELHIVERY_API_KEY = (process.env.DELHIVERY_API_KEY || '1a34c296bed5e581c0ff8703cef40fbdc8467c0e').replace(/["']/g, '');
+const DELHIVERY_API_KEY = (process.env.DELHIVERY_API_KEY || 'c7e21f6e1bb2d68e0ec7cfa6e16b2b74048836aa').replace(/["']/g, '');
 const DELHIVERY_BASE_URL = (process.env.DELHIVERY_BASE_URL || 'https://track.delhivery.com').replace(/\/+$/, '');
 
 export const dynamic = 'force-dynamic';
