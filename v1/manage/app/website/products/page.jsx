@@ -1751,7 +1751,7 @@ function ProductsContent() {
               <span>Add Product</span>
             </button>
           </div>
-        </div>
+        </div> 
 
         {/* Search & Filter Bar (Matching screenshot) */}
         <div className="flex flex-col sm:flex-row items-stretch p-2 px-0 pt-2 sm:items-center gap-1">
@@ -2055,7 +2055,7 @@ function ProductsContent() {
                     return (
                       <tr
                         key={slug}
-                        className={`hover:bg-neutral-50/70 transition-colors ${isSelected ? 'bg-neutral-50/90' : isHidden ? 'bg-neutral-50/30 opacity-75' : ''
+                        className={`hover:bg-neutral-50/70 transition-colors ${isSelected ? 'bg-neutral-50/90' : isHidden ? 'bg-neutral-50/40' : ''
                           }`}
                       >
                         {/* SKU */}
@@ -2189,11 +2189,11 @@ function ProductsContent() {
                         <td className="py-3.5 px-4 border-r border-neutral-200 whitespace-nowrap">
                           <div className="flex flex-col items-start">
                             {!isHidden ? (
-                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-medium text-emerald-600 bg-emerald-50 border border-emerald-200/80">
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-medium text-emerald-600 ">
                                 Active
                               </span>
                             ) : (
-                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-medium text-rose-600 bg-rose-50 border border-rose-200/80">
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-medium text-rose-600">
                                 Inactive
                               </span>
                             )}
@@ -2205,37 +2205,22 @@ function ProductsContent() {
                                   : 'grid-rows-[0fr] opacity-0 mt-0 -translate-y-1 pointer-events-none'
                               }`}
                             >
-                              <div className="min-h-0 overflow-hidden">
-                                <span
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border transition-colors duration-200 ${
-                                    isPreOrder
-                                      ? 'text-amber-700 bg-amber-50 border-amber-200/90'
-                                      : 'text-neutral-500 bg-neutral-100 border-neutral-200/80'
-                                  }`}
-                                >
-                                  <span
-                                    className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                                      isPreOrder ? 'bg-amber-500' : 'bg-neutral-400'
-                                    }`}
-                                  />
-                                  Pre-order
-                                </span>
-                              </div>
+                             
                             </div>
                           </div>
                         </td>
 
                         {/* Actions */}
                         <td className="py-3.5 px-4 whitespace-nowrap text-right">
-                          <div className="flex flex-col items-end">
-                            <div className="flex items-center justify-end gap-2">
+                          <div className="inline-flex flex-col items-stretch">
+                            <div className="flex items-center justify-start gap-2">
                               {/* Toggle Active / Inactive switch */}
                               <button
                                 type="button"
                                 role="switch"
                                 aria-checked={!isHidden}
                                 onClick={() => handleToggleHide(slug, isHidden)}
-                                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer border ${!isHidden ? 'bg-[#111111] border-neutral-900' : 'bg-neutral-200 border-neutral-300'
+                                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer border ${!isHidden ? 'bg-[#111111] border-neutral-900' : 'bg-neutral-200 border-neutral-300'
                                   }`}
                                 title={!isHidden ? 'Deactivate product' : 'Activate product'}
                               >
@@ -2285,17 +2270,14 @@ function ProductsContent() {
                               }`}
                             >
                               <div className="min-h-0 overflow-hidden">
-                                <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-neutral-100">
-                                  <span className="text-[11px] font-medium text-neutral-600">
-                                    Pre-order
-                                  </span>
+                                <div className="flex items-center justify-start gap-2 pt-1.5 border-t border-neutral-100">
                                   <button
                                     type="button"
                                     role="switch"
                                     aria-checked={isPreOrder}
                                     disabled={!isHidden}
                                     onClick={() => handleTogglePreOrder(slug, isPreOrder)}
-                                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer border ${
+                                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer border ${
                                       isPreOrder
                                         ? 'bg-[#111111] border-neutral-900'
                                         : 'bg-neutral-200 border-neutral-300'
@@ -2308,6 +2290,9 @@ function ProductsContent() {
                                       }`}
                                     />
                                   </button>
+                                  <span className="text-[11.5px] font-medium text-neutral-700 text-left">
+                                    Pre-order
+                                  </span>
                                 </div>
                               </div>
                             </div>
