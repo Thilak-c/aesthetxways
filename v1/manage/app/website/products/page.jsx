@@ -2055,7 +2055,7 @@ function ProductsContent() {
                     return (
                       <tr
                         key={slug}
-                        className={`hover:bg-neutral-50/70 transition-colors ${isSelected ? 'bg-neutral-50/90' : isHidden ? 'bg-neutral-50/40' : ''
+                        className={`h-px hover:bg-neutral-50/70 transition-colors ${isSelected ? 'bg-neutral-50/90' : isHidden ? 'bg-neutral-50/40' : ''
                           }`}
                       >
                         {/* SKU */}
@@ -2078,9 +2078,9 @@ function ProductsContent() {
                         </td>
 
                         {/* Product name */}
-                        <td className="py-3.5 px-4 border-r border-neutral-200">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-9 h-9  shrink-0 flex items-center justify-center overflow-hidden">
+                        <td className="p-0 h-full border-r border-neutral-200">
+                          <div className="flex items-stretch gap-3 min-w-0 h-full">
+                            <div className="w-16 sm:w-[76px] shrink-0 self-stretch flex items-center justify-center py-1 pl-2 overflow-hidden">
                               {mainImg ? (
                                 <img
                                   src={mainImg}
@@ -2088,10 +2088,10 @@ function ProductsContent() {
                                   className="w-full h-full rounded-sm object-contain"
                                 />
                               ) : (
-                                <ImageIcon className="w-4 h-4  text-neutral-400" />
+                                <ImageIcon className="w-5 h-5 text-neutral-400" />
                               )}
                             </div>
-                            <div className="min-w-0 flex-1">
+                            <div className="min-w-0 flex-1 py-3.5 pr-4 flex flex-col justify-center">
                               <span className="font-medium text-[13.5px] text-neutral-900 block truncate">
                                 {prod.name}
                               </span>

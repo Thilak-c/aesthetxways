@@ -50,35 +50,105 @@ export async function sendVerificationEmail({ to, name, code }) {
   return info;
 }
 
+function formatOrdinal(n) {
+  const num = Math.max(1, Number(n) || 1);
+  const mod100 = num % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${num}th`;
+  switch (num % 10) {
+    case 1: return `${num}st`;
+    case 2: return `${num}nd`;
+    case 3: return `${num}rd`;
+    default: return `${num}th`;
+  }
+}
+
+export async function computeOrderDailyStats(db, order) {
+  const created = order?.createdAt ? new Date(order.createdAt) : new Date();
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const istDate = new Date(created.getTime() + istOffsetMs);
+  const y = istDate.getUTCFullYear();
+  const m = istDate.getUTCMonth();
+  const d = istDate.getUTCDate();
+  const dayStartUtc = new Date(Date.UTC(y, m, d) - istOffsetMs);
+  const dayEndUtc = new Date(dayStartUtc.getTime() + 24 * 60 * 60 * 1000 - 1);
+
+  const dayOrders = await db
+    .collection('orders')
+    .find({
+      'payment.status': { $ne: 'PENDING_PAYMENT' },
+      $or: [
+        { createdAt: { $gte: dayStartUtc, $lte: dayEndUtc } },
+        { createdAt: { $gte: dayStartUtc.toISOString(), $lte: dayEndUtc.toISOString() } },
+      ],
+    })
+    .sort({ createdAt: 1, _id: 1 })
+    .toArray();
+
+  const targetId = String(order?.orderNumber || order?.orderId || '');
+  const idx = targetId
+    ? dayOrders.findIndex((o) => String(o.orderNumber || o.orderId) === targetId)
+    : -1;
+  const scoped = idx >= 0 ? dayOrders.slice(0, idx + 1) : dayOrders;
+
+  const fallbackTotal = Number(order?.totalAmount || order?.orderTotal || 0);
+  const fallbackItems = Array.isArray(order?.items)
+    ? order.items.reduce((s, it) => s + Number(it.quantity || 1), 0)
+    : 0;
+
+  return {
+    orderCount: scoped.length || 1,
+    revenue: scoped.reduce((s, o) => s + Number(o.totalAmount || o.orderTotal || 0), 0) || fallbackTotal,
+    itemsSold:
+      scoped.reduce(
+        (s, o) => s + (Array.isArray(o.items) ? o.items.reduce((x, it) => x + Number(it.quantity || 1), 0) : 0),
+        0
+      ) || fallbackItems,
+  };
+}
+
 /**
- * Send Pixel-to-Pixel Order Confirmation Email (Copied directly from Sonu structure)
+ * Shared Order Confirmation / Admin Order Email Builder
  */
-export async function sendOrderConfirmationEmail(order) {
+export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null } = {}) {
   if (!order) return null;
 
   const customer = order.customer || order.customerDetails || {};
-  const to = customer.email || order.shippingAddress?.email || order.email;
-  if (!to || isReservedTestEmail(to)) {
-    console.log(`[Email Service] Skipped sending to test or empty email: ${to}`);
-    return null;
-  }
+  const orderId = String(order.orderNumber || order.orderId || 'ORDER');
+  const customerName = escapeHtml(customer.name || customer.fullName || 'Customer');
+  const customerPhone = escapeHtml(customer.mobile || customer.phone || order.shippingAddress?.mobile || '');
+  const customerEmail = escapeHtml(customer.email || order.shippingAddress?.email || '');
+  const addr = order.shippingAddress || order.address || customer.address || {};
+  const addrStr = escapeHtml(
+    [addr.address, addr.houseNo, addr.street || addr.roadArea, addr.city, addr.state, addr.pincode]
+      .filter(Boolean)
+      .join(', ')
+  );
 
-  const orderId = order.orderNumber || order.orderId;
-  const customerName = customer.name || customer.fullName || 'Customer';
   const items = Array.isArray(order.items) ? order.items : [];
-  const isPreOrderOrder = Boolean(order.isPreOrder || items.some((it) => it.isPreOrder));
+  const isPreOrderOrder = Boolean(order.isPreOrder || items.some((it) => it?.isPreOrder));
   const total = Number(order.totalAmount || order.orderTotal || 0);
   const isPartialCod = order.payment?.method === 'partial_cod' || String(order.paymentMethod || '').toLowerCase() === 'partial_cod';
   const advancePaid = isPartialCod ? Number(order.payment?.advancePaid ?? 200) : total;
   const balanceDue = isPartialCod ? Math.max(0, total - advancePaid) : 0;
 
-  // Compute Expected Delivery Date (Default 3-4 days from placement)
   const baseDate = order.createdAt ? new Date(order.createdAt) : new Date();
   const edd = new Date(baseDate);
   edd.setDate(edd.getDate() + 3);
   const expectedDateDisplay = isPreOrderOrder
     ? PRE_ORDER_DELIVERY_LABEL
     : (order.estimatedDelivery || edd.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' }));
+
+  const orderWeekday = baseDate.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long' });
+  const orderTime = baseDate.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
+  const orderDate = baseDate.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
+  const orderPlacedDisplay = `${orderWeekday}, ${orderTime} • ${orderDate}`;
+
+  const fallbackItems = items.reduce((s, it) => s + Number(it.quantity || 1), 0);
+  const stats = {
+    orderCount: Number(dailyStats?.orderCount) || 1,
+    revenue: Number(dailyStats?.revenue ?? total) || 0,
+    itemsSold: Number(dailyStats?.itemsSold ?? fallbackItems) || 0,
+  };
 
   const awbCode = order.delhivery?.waybill || order.shiprocket?.awbCode;
   const isAwbAssigned = Boolean(
@@ -97,8 +167,9 @@ export async function sendOrderConfirmationEmail(order) {
     const itemQty = Number(it.quantity || 1);
     const itemTotal = itemPrice * itemQty;
     const itemImg = it.image || 'https://aesthetxways.com/logo.png';
+    const safeName = escapeHtml(it.name || 'Aesthetx Ways Apparel');
 
-    const imgTag = `<img src="${itemImg}" alt="${it.name || 'Product'}" style="width: 130px; height: 130px; object-fit: contain; display: block; border: 0;" />`;
+    const imgTag = `<img src="${escapeHtml(itemImg)}" alt="${safeName}" style="width: 130px; height: 130px; object-fit: contain; display: block; border: 0;" />`;
 
     itemsHtmlArray.push(`
       <tr>
@@ -115,7 +186,7 @@ export async function sendOrderConfirmationEmail(order) {
                   ₹ ${itemPrice.toLocaleString('en-IN')}
                 </div>
                 <div style="font-size: 16px; font-weight: 500; font-family: 'Helvetica Now Text Medium', sans-serif; color: #111111; margin-bottom: 4px; line-height: 1.2;">
-                  ${it.name || 'Aesthetx Ways Apparel'}
+                  ${safeName}
                 </div>
                 <div style="font-size: 13.5px; color: #707072; margin-bottom: 2px;">
                   ${it.isPreOrder || isPreOrderOrder ? 'Sold Out • Pre-Order Reserved' : 'Premium Streetwear Edition'}
@@ -127,7 +198,7 @@ export async function sendOrderConfirmationEmail(order) {
                   Easy Exchange & Return
                 </div>
                 <div style="font-size: 14px; font-weight: 500; color: #111111;">
-                  Size ${it.size || 'OS'}${itemQty > 1 ? ` (Qty: ${itemQty})` : ''}${it.isPreOrder || isPreOrderOrder ? ' <span style="color: #b07800; font-weight: 600;">• Pre-Order</span>' : ''}
+                  Size ${escapeHtml(it.size || 'OS')}${itemQty > 1 ? ` (Qty: ${itemQty})` : ''}${it.isPreOrder || isPreOrderOrder ? ' <span style="color: #b07800; font-weight: 600;">• Pre-Order</span>' : ''}
                 </div>
               </td>
             </tr>
@@ -139,7 +210,7 @@ export async function sendOrderConfirmationEmail(order) {
     billItemsHtmlArray.push(`
       <tr>
         <td style="font-size: 14.5px; color: #111111; padding-bottom: 12px;">
-          ${it.name || 'Product'}${itemQty > 1 ? ` (${itemQty}x)` : ''}
+          ${safeName}${itemQty > 1 ? ` (${itemQty}x)` : ''}
         </td>
         <td align="right" style="font-size: 14.5px; font-weight: 500; color: #111111; padding-bottom: 12px;">
           ₹ ${itemTotal.toLocaleString('en-IN')}
@@ -162,6 +233,7 @@ export async function sendOrderConfirmationEmail(order) {
     </table>
   `;
 
+  const manageUrl = `https://manage.aesthetxways.com/website/orders?q=${encodeURIComponent(orderId)}`;
   const html = `
 <!DOCTYPE html>
 <html lang="en">
@@ -169,7 +241,7 @@ export async function sendOrderConfirmationEmail(order) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light">
-  <title>Order Confirmation #${orderId}</title>
+  <title>Order Confirmation #${escapeHtml(orderId)}</title>
   <style>
     * { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif !important; }
     h1, h2, h3, strong, b { font-weight: 600 !important; }
@@ -191,21 +263,21 @@ export async function sendOrderConfirmationEmail(order) {
                     <img src="https://aesthetxways.com/logo.png" alt="Aesthetx Ways" style="height: 32px; width: auto; max-width: 140px; display: block; border: 0;" />
                   </td>
                   <td align="right" style="vertical-align: middle;">
-                    <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: #707072; text-transform: uppercase;">${isPreOrderOrder ? 'PRE-ORDER CONFIRMED' : 'CONFIRMED'}</span>
+                    <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: #707072; text-transform: uppercase;">${isAdmin ? (isPreOrderOrder ? 'NEW PRE-ORDER' : 'NEW ORDER') : (isPreOrderOrder ? 'PRE-ORDER CONFIRMED' : 'CONFIRMED')}</span>
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
 
-          <!-- THANK YOU HEADING -->
+          <!-- THANK YOU / ADMIN HEADING -->
           <tr>
             <td bgcolor="#ffffff" style="padding-bottom: 24px; background-color: #ffffff;">
               <h1 style="font-size: 26px; font-weight: 600; color: #111111; margin: 0 0 6px; letter-spacing: -0.02em; line-height: 1.2;">
-                Thank you, ${customerName}!
+                ${isAdmin ? `New ${isPreOrderOrder ? 'Pre-Order' : 'Order'} from ${customerName}` : `Thank you, ${customerName}!`}
               </h1>
               <div style="font-size: 13.5px; color: #707072; margin: 0;">
-                ${isPreOrderOrder ? 'Pre-Order ID' : 'Order ID'}: <strong>#${orderId}</strong>
+                ${isPreOrderOrder ? 'Pre-Order ID' : 'Order ID'}: <strong>#${escapeHtml(orderId)}</strong>
               </div>
               ${isPreOrderOrder ? `
               <div style="margin-top: 10px;">
@@ -216,15 +288,16 @@ export async function sendOrderConfirmationEmail(order) {
             </td>
           </tr>
 
-          <!-- EXPECTED DELIVERY DATE -->
+          <!-- EXPECTED DELIVERY / ORDER TIME -->
           <tr>
             <td bgcolor="#ffffff" style="padding-bottom: 28px; background-color: #ffffff;">
               <div style="font-size: 12px; font-weight: 600; color: #047857; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px;">
-                ${isPreOrderOrder ? 'PRE-ORDER EXPECTED DELIVERY' : 'EXPECTED DELIVERY DATE'}
+                ${isAdmin ? 'ORDERED AT' : (isPreOrderOrder ? 'PRE-ORDER EXPECTED DELIVERY' : 'EXPECTED DELIVERY DATE')}
               </div>
               <div style="font-size: 22px; font-weight: 600; color: #111111; letter-spacing: -0.02em;">
-                ${expectedDateDisplay}
+                ${isAdmin ? orderPlacedDisplay : escapeHtml(expectedDateDisplay)}
               </div>
+              ${isAdmin ? `<div style="font-size: 12.5px; color: #707072; margin-top: 4px;">Estimated Delivery: ${escapeHtml(expectedDateDisplay)}</div>` : ''}
             </td>
           </tr>
 
@@ -233,7 +306,6 @@ export async function sendOrderConfirmationEmail(order) {
             <td bgcolor="#ffffff" style="padding-bottom: 32px; background-color: #ffffff;">
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
-                  <!-- Col 1: Order Placed -->
                   <td width="25%" style="vertical-align: middle; padding: 0;">
                     <table width="100%" cellpadding="0" cellspacing="0" border="0" style="height: 14px;">
                       <tr>
@@ -247,8 +319,6 @@ export async function sendOrderConfirmationEmail(order) {
                       </tr>
                     </table>
                   </td>
-
-                  <!-- Col 2: Preparing -->
                   <td width="25%" style="vertical-align: middle; padding: 0;">
                     <table width="100%" cellpadding="0" cellspacing="0" border="0" style="height: 14px;">
                       <tr>
@@ -262,8 +332,6 @@ export async function sendOrderConfirmationEmail(order) {
                       </tr>
                     </table>
                   </td>
-
-                  <!-- Col 3: Dispatched -->
                   <td width="25%" style="vertical-align: middle; padding: 0;">
                     <table width="100%" cellpadding="0" cellspacing="0" border="0" style="height: 14px;">
                       <tr>
@@ -277,8 +345,6 @@ export async function sendOrderConfirmationEmail(order) {
                       </tr>
                     </table>
                   </td>
-
-                  <!-- Col 4: Delivered -->
                   <td width="25%" style="vertical-align: middle; padding: 0;">
                     <table width="100%" cellpadding="0" cellspacing="0" border="0" style="height: 14px;">
                       <tr>
@@ -293,8 +359,6 @@ export async function sendOrderConfirmationEmail(order) {
                     </table>
                   </td>
                 </tr>
-
-                <!-- Labels Row -->
                 <tr>
                   <td width="25%" align="center" style="padding-top: 8px; vertical-align: top;">
                     <div style="font-size: 11.5px; font-weight: 600; color: #111111; line-height: 1.2;">Order Placed</div>
@@ -331,13 +395,20 @@ export async function sendOrderConfirmationEmail(order) {
               </div>
               ${isAwbAssigned ? `
               <div style="font-size: 15px; font-weight: 600; margin-top: 2px;">
-                <a href="https://www.delhivery.com/track/package/${awbCode}" target="_blank" rel="noopener noreferrer" style="color: #111111; text-decoration: underline; font-weight: 600;">
-                  ${awbCode}
+                <a href="https://www.delhivery.com/track/package/${escapeHtml(awbCode)}" target="_blank" rel="noopener noreferrer" style="color: #111111; text-decoration: underline; font-weight: 600;">
+                  ${escapeHtml(awbCode)}
                 </a>
               </div>` : `
               <div style="font-size: 13px; color: #707072;">
                 Assigned upon dispatch
               </div>`}
+              ${isAdmin && (customerPhone || customerEmail || addrStr) ? `
+              <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid #f0f0f0; font-size: 13px; line-height: 1.6; color: #333333;">
+                <div style="font-size: 11px; font-weight: 600; color: #707072; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px;">Customer & Shipping</div>
+                ${customerPhone ? `<div>Phone: <strong>${customerPhone}</strong></div>` : ''}
+                ${customerEmail ? `<div>Email: ${customerEmail}</div>` : ''}
+                ${addrStr ? `<div>Address: ${addrStr}</div>` : ''}
+              </div>` : ''}
             </td>
           </tr>
 
@@ -395,8 +466,15 @@ export async function sendOrderConfirmationEmail(order) {
           <!-- FOOTER -->
           <tr>
             <td bgcolor="#ffffff" style="border-top: 1px solid #f0f0f0; padding-top: 24px; text-align: center; color: #888888; font-size: 12px;">
+              ${isAdmin ? `
+              <p style="margin: 0 0 6px; color: #111111; font-weight: 600; font-size: 13px;">This was the ${formatOrdinal(stats.orderCount)} order of today</p>
+              <p style="margin: 0 0 4px; color: #555555;">Today's Online Revenue: <strong style="color: #111111;">₹ ${stats.revenue.toLocaleString('en-IN')}</strong></p>
+              <p style="margin: 0 0 14px; color: #555555;">Total Items Ordered Today: <strong style="color: #111111;">${stats.itemsSold}</strong></p>
+              <a href="${manageUrl}" style="display: inline-block; background: #111111; color: #ffffff; text-decoration: none; padding: 9px 18px; border-radius: 999px; font-size: 12px; font-weight: 600;">View Order in Manage</a>
+              ` : `
               <p style="margin: 0 0 6px;">Need help with your order? Reach our team at support@aesthetxways.com or +91 7033769997.</p>
               <p style="margin: 0;">Aesthetx Ways • Patna, Bihar, India</p>
+              `}
             </td>
           </tr>
 
@@ -408,21 +486,96 @@ export async function sendOrderConfirmationEmail(order) {
 </html>
   `;
 
+  return {
+    subject: isAdmin
+      ? `New ${isPreOrderOrder ? 'Pre-Order' : 'Order'} #${orderId} from ${customer.name || customer.fullName || 'Customer'} — ₹ ${total.toLocaleString('en-IN')}`
+      : `${isPreOrderOrder ? 'Pre-Order Confirmed' : 'Order Confirmed'}: #${orderId} — Aesthetx Ways`,
+    html,
+    orderId,
+  };
+}
+
+/**
+ * Send Pixel-to-Pixel Order Confirmation Email (Copied directly from Sonu structure)
+ */
+export async function sendOrderConfirmationEmail(order) {
+  if (!order) return null;
+
+  const customer = order.customer || order.customerDetails || {};
+  const to = customer.email || order.shippingAddress?.email || order.email;
+  if (!to || isReservedTestEmail(to)) {
+    console.log(`[Email Service] Skipped sending to test or empty email: ${to}`);
+    return null;
+  }
+
+  const built = buildOrderEmailTemplate(order, { isAdmin: false });
+  if (!built) return null;
+
   const from = process.env.EMAIL_FROM || '"Aesthetx Ways" <support@sonushoe.in>';
 
   const mailOptions = {
     from,
     to,
-    subject: `${isPreOrderOrder ? 'Pre-Order Confirmed' : 'Order Confirmed'}: #${orderId} — Aesthetx Ways`,
-    html,
+    subject: built.subject,
+    html: built.html,
   };
 
   try {
     const info = await transporter.sendMail(mailOptions);
-    console.log(`[Email Service] Sent order confirmation for #${orderId} to ${to}: ${info.messageId}`);
+    console.log(`[Email Service] Sent order confirmation for #${built.orderId} to ${to}: ${info.messageId}`);
     return { success: true, messageId: info.messageId, to };
   } catch (err) {
     console.error('[Email Service] Failed to send order confirmation email:', err);
+    return { success: false, error: err.message };
+  }
+}
+
+const DEFAULT_ADMIN_EMAILS = ['thilak8797@gmail.com', 'aesthetxways07@gmail.com'];
+
+export function getAdminNotificationRecipients() {
+  const envRaw = process.env.ADMIN_EMAIL || process.env.ADMIN_EMAILS || '';
+  const list = envRaw
+    .split(',')
+    .map((e) => e.trim())
+    .filter(Boolean);
+  return list.length > 0 ? list : DEFAULT_ADMIN_EMAILS;
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Build & Send Admin Alert Email for Every New Online Order (mirrors Customer Order template)
+ */
+export function buildAdminOrderNotificationEmail(order, dailyStats = null) {
+  return buildOrderEmailTemplate(order, { isAdmin: true, dailyStats });
+}
+
+export async function sendAdminOrderNotificationEmail(order, dailyStats = null) {
+  const built = buildAdminOrderNotificationEmail(order, dailyStats);
+  if (!built) return null;
+
+  const recipients = getAdminNotificationRecipients();
+  const from = process.env.EMAIL_FROM || '"Aesthetx Ways" <support@sonushoe.in>';
+  const mailOptions = {
+    from,
+    to: recipients.join(', '),
+    subject: built.subject,
+    html: built.html,
+  };
+
+  try {
+    const info = await transporter.sendMail(mailOptions);
+    console.log(`[Email Service] Sent admin order alert for #${built.orderId} to ${recipients.join(', ')}: ${info.messageId}`);
+    return { success: true, messageId: info.messageId, to: recipients };
+  } catch (err) {
+    console.error('[Email Service] Failed to send admin order alert:', err);
     return { success: false, error: err.message };
   }
 }

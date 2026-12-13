@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { convexClient } from '@/lib/convex';
 import { getDb } from '@/lib/mongodb';
 import { createDelhiveryShipment } from '@/lib/delhivery';
-import { sendOrderConfirmationEmail } from '@/lib/email';
+import { sendOrderConfirmationEmail, sendAdminOrderNotificationEmail, computeOrderDailyStats } from '@/lib/email';
 import { getRazorpayConfig } from '@/lib/razorpay';
 import { PRE_ORDER_DELIVERY_LABEL } from '@/lib/deliveryDate';
 import { enrichOrderPreOrderState } from '@/lib/products';
@@ -237,6 +237,7 @@ export async function POST(request) {
       console.log(`[Orders] Saved order ${orderId} to MongoDB.`);
 
       // Automatically manifest shipment on Delhivery Production so order immediately syncs to delivery app
+      let manifestedWaybill = null;
       try {
         const orderForDelhivery = {
           orderId,
@@ -278,6 +279,7 @@ export async function POST(request) {
 
         const dlvRes = await createDelhiveryShipment(orderForDelhivery);
         if (dlvRes && dlvRes.success && dlvRes.waybill) {
+          manifestedWaybill = dlvRes.waybill;
           const delhiveryData = {
             waybill: dlvRes.waybill,
             status: 'READY_TO_SHIP',
@@ -318,40 +320,56 @@ export async function POST(request) {
         console.error('[Delhivery] Auto-manifest error:', dlvErr.message);
       }
 
-      // Dispatch pixel-to-pixel order confirmation email to customer (Sonu template)
+      // Dispatch order confirmation email to customer + admin notification on every order
+      const emailOrderPayload = {
+        orderId,
+        orderNumber,
+        customer: {
+          name: customerDetails.fullName || customerDetails.name,
+          email: customerDetails.email,
+          mobile: customerDetails.phone || customerDetails.mobile,
+        },
+        shippingAddress: {
+          fullName: customerDetails.fullName || customerDetails.name,
+          address: customerDetails.address || [customerDetails.houseNo, customerDetails.street].filter(Boolean).join(', '),
+          city: customerDetails.city,
+          state: customerDetails.state,
+          pincode: customerDetails.pincode,
+          mobile: customerDetails.phone || customerDetails.mobile,
+          email: customerDetails.email,
+        },
+        items,
+        isPreOrder: items.some((it) => Boolean(it.isPreOrder)),
+        totalAmount: Number(orderTotal),
+        orderTotal: Number(orderTotal),
+        payment: {
+          method: dbPaymentMethod,
+          advancePaid,
+          balanceDue,
+        },
+        paymentMethod: dbPaymentMethod,
+        delhivery: manifestedWaybill ? { waybill: manifestedWaybill } : null,
+        estimatedDelivery: items.some((it) => Boolean(it.isPreOrder))
+          ? PRE_ORDER_DELIVERY_LABEL
+          : (customerDetails.deliveryEtd || '3-5 business days'),
+        createdAt: new Date(),
+      };
+
       try {
         if (customerDetails.email) {
-          sendOrderConfirmationEmail({
-            orderId,
-            orderNumber,
-            customer: {
-              name: customerDetails.fullName || customerDetails.name,
-              email: customerDetails.email,
-              mobile: customerDetails.phone,
-            },
-            shippingAddress: {
-              fullName: customerDetails.fullName,
-              address: customerDetails.address,
-              city: customerDetails.city,
-              state: customerDetails.state,
-              pincode: customerDetails.pincode,
-            },
-            items,
-            totalAmount: Number(orderTotal),
-            orderTotal: Number(orderTotal),
-            payment: {
-              method: dbPaymentMethod,
-              advancePaid,
-              balanceDue,
-            },
-            paymentMethod: dbPaymentMethod,
-            delhivery: dlvRes?.waybill ? { waybill: dlvRes.waybill } : null,
-            estimatedDelivery: customerDetails.deliveryEtd || '3-5 business days',
-            createdAt: new Date(),
-          }).catch((err) => console.error('[Order Route] Email dispatch error:', err));
+          await sendOrderConfirmationEmail(emailOrderPayload).catch((err) =>
+            console.error('[Order Route] Email dispatch error:', err)
+          );
         }
       } catch (emailErr) {
         console.error('[Order Route] Failed dispatching customer confirmation email:', emailErr);
+      }
+
+      try {
+        const dailyOrderStats = await computeOrderDailyStats(db, emailOrderPayload);
+        await sendAdminOrderNotificationEmail(emailOrderPayload, dailyOrderStats);
+      } catch (adminEmailErr) {
+        console.error('[Order Route] Failed dispatching admin notification email:', adminEmailErr);
       }
     } catch (dbErr) {
       console.error('Failed to save order to MongoDB:', dbErr);

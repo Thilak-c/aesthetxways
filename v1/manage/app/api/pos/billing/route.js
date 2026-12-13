@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { getDb, initDb } from '@/lib/mongodb';
-import { sendPOSBillConfirmationEmail } from '@/lib/email';
+import { sendPOSBillConfirmationEmail, sendAdminBillNotificationEmail, computeBillDailyStats } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
 
@@ -261,6 +261,14 @@ export async function POST(request) {
       } catch (eErr) {
         console.error('[API /api/pos/billing] Email dispatch error:', eErr);
       }
+    }
+
+    // 5. Notify admin on every new bill with live daily stats
+    try {
+      const dailyStats = await computeBillDailyStats(db, billDocument);
+      await sendAdminBillNotificationEmail(billDocument, dailyStats);
+    } catch (adminErr) {
+      console.error('[API /api/pos/billing] Admin email dispatch error:', adminErr);
     }
 
     return NextResponse.json({
