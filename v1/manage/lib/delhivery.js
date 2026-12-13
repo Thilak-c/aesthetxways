@@ -332,7 +332,7 @@ export async function createDelhiveryShipment(order, waybill = null) {
     };
   }
 
-  const labelUrl = `https://track.delhivery.com/api/p/packing_slip?wbns=${wbn}&pdf=true`;
+  const labelUrl = `https://track.delhivery.com/api/p/packing_slip?wbns=${wbn}&pdf=true&pdf_size=4R`;
   const trackingUrl = `https://www.delhivery.com/track/package/${wbn}`;
 
   const rateInfo = await getDelhiveryRate({
@@ -471,7 +471,7 @@ export async function requestDelhiveryPickup(shipmentIdOrOrder, pickupDate = nul
  */
 export function getDelhiveryLabelUrl(waybill) {
   if (!waybill) return null;
-  return `https://track.delhivery.com/api/p/packing_slip?wbns=${encodeURIComponent(waybill)}&pdf=true`;
+  return `https://track.delhivery.com/api/p/packing_slip?wbns=${encodeURIComponent(waybill)}&pdf=true&pdf_size=4R`;
 }
 
 /**

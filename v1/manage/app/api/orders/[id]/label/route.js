@@ -22,7 +22,7 @@ export async function GET(request, context) {
       return NextResponse.json({ error: 'No waybill found for this order' }, { status: 404 });
     }
 
-    const res = await fetch(`${DELHIVERY_BASE_URL}/api/p/packing_slip?wbns=${encodeURIComponent(waybill)}&pdf=true`, {
+    const res = await fetch(`${DELHIVERY_BASE_URL}/api/p/packing_slip?wbns=${encodeURIComponent(waybill)}&pdf=true&pdf_size=4R`, {
       method: 'GET',
       headers: {
         Authorization: `Token ${DELHIVERY_API_KEY}`,
@@ -40,7 +40,7 @@ export async function GET(request, context) {
     }
 
     // Fallback direct Delhivery URL
-    return NextResponse.redirect(`https://track.delhivery.com/api/p/packing_slip?wbns=${encodeURIComponent(waybill)}&pdf=true`, { status: 302 });
+    return NextResponse.redirect(`https://track.delhivery.com/api/p/packing_slip?wbns=${encodeURIComponent(waybill)}&pdf=true&pdf_size=4R`, { status: 302 });
   } catch (error) {
     console.error('[Delhivery Label Route Error]:', error);
     return NextResponse.json({ error: 'Failed to generate shipping label', details: error.message }, { status: 500 });

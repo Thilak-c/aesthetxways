@@ -341,6 +341,7 @@ export async function PATCH(request) {
     }
 
     const { slug, ...updates } = body;
+    delete updates._id;
 
     if (!slug) {
       return NextResponse.json({ error: 'Product identifier is required' }, { status: 400 });
@@ -405,21 +406,20 @@ export async function PATCH(request) {
     if (updates.weight !== undefined || updates.shipping?.weight !== undefined) {
       const cleanWeight = updates.weight !== undefined && updates.weight !== ''
         ? Number(updates.weight)
-        : (updates.shipping?.weight !== undefined && updates.shipping?.weight !== '' ? Number(updates.shipping.weight) : 450);
+        : (updates.shipping?.weight !== undefined && updates.shipping?.weight !== '' ? Number(updates.shipping.weight) : 280);
       updates.weight = cleanWeight;
       updates['shipping.weight'] = cleanWeight;
-      if (updates.shipping) {
-        updates.shipping.weight = cleanWeight;
-      }
     }
 
     if (updates.returnPolicy !== undefined || updates.shipping?.returnPolicy !== undefined) {
       const cleanPolicy = updates.returnPolicy || updates.shipping?.returnPolicy || '7 Days Exchange';
       updates.returnPolicy = cleanPolicy;
       updates['shipping.returnPolicy'] = cleanPolicy;
-      if (updates.shipping) {
-        updates.shipping.returnPolicy = cleanPolicy;
-      }
+    }
+
+    // Avoid MongoDB $set conflict between whole `shipping` object and `shipping.*` dot-paths
+    if (updates.shipping !== undefined) {
+      delete updates.shipping;
     }
 
     // Stock & variants rollup
@@ -437,7 +437,7 @@ export async function PATCH(request) {
       updates.sizeStock = sizeStockObj;
 
       if (updates.inStock === undefined) {
-        updates.inStock = totalStock > 0;
+        updates.inStock = updates.hidden !== undefined ? (!Boolean(updates.hidden) && totalStock > 0) : totalStock > 0;
       }
     }
 

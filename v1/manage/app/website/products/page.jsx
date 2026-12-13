@@ -207,10 +207,10 @@ function FloatingInput({
       >
         <span
           className={`absolute transition-all duration-200 ease-out pointer-events-none select-none truncate max-w-[calc(100%-14px)] ${isFloating
-              ? `-top-2 left-2.5 px-1 bg-white leading-none z-10 ${compact ? 'text-[10.5px] text-[#111111] font-medium' : 'text-[12px] text-[#111111] font-normal'
-              }`
-              : `top-1/2 -translate-y-1/2 left-3 ${compact ? 'text-[12.5px] text-[#707072]' : 'text-[14px] sm:text-[15px] text-[#707072]'
-              }`
+            ? `-top-2 left-2.5 px-1 bg-white leading-none z-10 ${compact ? 'text-[10.5px] text-[#111111] font-medium' : 'text-[12px] text-[#111111] font-normal'
+            }`
+            : `top-1/2 -translate-y-1/2 left-3 ${compact ? 'text-[12.5px] text-[#707072]' : 'text-[14px] sm:text-[15px] text-[#707072]'
+            }`
             }`}
           style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
         >
@@ -320,8 +320,8 @@ function FloatingSelect({
       >
         <span
           className={`absolute transition-all duration-200 ease-out pointer-events-none select-none ${isFloating
-              ? '-top-2.5 left-3 px-1.5 bg-white text-[12px] text-[#111111] font-normal leading-none z-10'
-              : 'top-1/2 -translate-y-1/2 left-4 text-[14px] sm:text-[15px] text-[#707072]'
+            ? '-top-2.5 left-3 px-1.5 bg-white text-[12px] text-[#111111] font-normal leading-none z-10'
+            : 'top-1/2 -translate-y-1/2 left-4 text-[14px] sm:text-[15px] text-[#707072]'
             }`}
           style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
         >
@@ -362,8 +362,8 @@ function FloatingSelect({
                     setIsOpen(false);
                   }}
                   className={`group w-full flex items-center justify-between px-4 py-2.5 text-[14px] sm:text-[15px] transition-colors cursor-pointer select-none ${isSelected
-                      ? '  text-[#111111] font-medium'
-                      : 'text-[#222222] hover:bg-[#fafafa]'
+                    ? '  text-[#111111] font-medium'
+                    : 'text-[#222222] hover:bg-[#fafafa]'
                     }`}
                   style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
                 >
@@ -485,8 +485,8 @@ function FloatingTextarea({
       >
         <span
           className={`absolute transition-all duration-200 ease-out pointer-events-none select-none ${isFloating
-              ? '-top-2.5 left-3 px-1.5 bg-white text-[12px] text-[#111111] font-normal leading-none z-10'
-              : 'top-3.5 left-4 text-[14px] sm:text-[15px] text-[#707072]'
+            ? '-top-2.5 left-3 px-1.5 bg-white text-[12px] text-[#111111] font-normal leading-none z-10'
+            : 'top-3.5 left-4 text-[14px] sm:text-[15px] text-[#707072]'
             }`}
           style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
         >
@@ -526,8 +526,8 @@ function LoginStyleCheckbox({ checked, onChange, title, subtitle }) {
     >
       <div
         className={`w-5 h-5 rounded-[4px] flex items-center justify-center shrink-0 mt-0.5 transition-colors ${checked
-            ? 'bg-[#111111] text-white border border-[#111111]'
-            : 'bg-white border-2 border-[#8d8d8d] group-hover:border-[#111111]'
+          ? 'bg-[#111111] text-white border border-[#111111]'
+          : 'bg-white border-2 border-[#8d8d8d] group-hover:border-[#111111]'
           }`}
       >
         {checked && (
@@ -982,11 +982,11 @@ function ProductsContent() {
         prev.map((p) =>
           p.slug === slug || p.id === slug
             ? {
-                ...p,
-                hidden: newHidden,
-                inStock: !newHidden,
-                ...(nextPreOrder === false ? { preOrderEnabled: false } : {}),
-              }
+              ...p,
+              hidden: newHidden,
+              inStock: !newHidden,
+              ...(nextPreOrder === false ? { preOrderEnabled: false } : {}),
+            }
             : p
         )
       );
@@ -1751,7 +1751,7 @@ function ProductsContent() {
               <span>Add Product</span>
             </button>
           </div>
-        </div> 
+        </div>
 
         {/* Search & Filter Bar (Matching screenshot) */}
         <div className="flex flex-col sm:flex-row items-stretch p-2 px-0 pt-2 sm:items-center gap-1">
@@ -1927,8 +1927,8 @@ function ProductsContent() {
                           type="button"
                           onClick={toggleSelectAll}
                           className={`w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 cursor-pointer transition-colors ${selectedSlugs.length > 0
-                              ? 'bg-[#111111] border border-[#111111] text-white'
-                              : 'border border-neutral-300 bg-white hover:border-neutral-400'
+                            ? 'bg-[#111111] border border-[#111111] text-white'
+                            : 'border border-neutral-300 bg-white hover:border-neutral-400'
                             }`}
                           title={selectedSlugs.length === filteredAndSortedProducts.length ? 'Deselect all' : 'Select all'}
                         >
@@ -2065,8 +2065,8 @@ function ProductsContent() {
                               type="button"
                               onClick={(e) => toggleSelectRow(slug, e)}
                               className={`w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 cursor-pointer transition-colors ${isSelected
-                                  ? 'bg-[#111111] border border-[#111111] text-white'
-                                  : 'border border-neutral-300 bg-white hover:border-neutral-400'
+                                ? 'bg-[#111111] border border-[#111111] text-white'
+                                : 'border border-neutral-300 bg-white hover:border-neutral-400'
                                 }`}
                             >
                               {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
@@ -2112,10 +2112,10 @@ function ProductsContent() {
                         <td className="py-3.5 px-4 border-r border-neutral-200 whitespace-nowrap">
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-medium capitalize ${prod.role === 'bundle'
-                                ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                                : prod.role === 'accessory'
-                                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                  : 'bg-neutral-100 text-neutral-700'
+                              ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                              : prod.role === 'accessory'
+                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                : 'bg-neutral-100 text-neutral-700'
                               }`}
                           >
                             {prod.role === 'bundle' ? 'Bundle' : prod.role === 'accessory' ? 'Accessory' : 'Standard'}
@@ -2199,13 +2199,12 @@ function ProductsContent() {
                             )}
                             <div
                               aria-hidden={!isHidden}
-                              className={`grid transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                                isHidden
+                              className={`grid transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${isHidden
                                   ? 'grid-rows-[1fr] opacity-100 mt-1.5 translate-y-0'
                                   : 'grid-rows-[0fr] opacity-0 mt-0 -translate-y-1 pointer-events-none'
-                              }`}
+                                }`}
                             >
-                             
+
                             </div>
                           </div>
                         </td>
@@ -2263,11 +2262,10 @@ function ProductsContent() {
 
                             <div
                               aria-hidden={!isHidden}
-                              className={`grid transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                                isHidden
+                              className={`grid transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${isHidden
                                   ? 'grid-rows-[1fr] opacity-100 mt-2 translate-y-0'
                                   : 'grid-rows-[0fr] opacity-0 mt-0 -translate-y-1 pointer-events-none'
-                              }`}
+                                }`}
                             >
                               <div className="min-h-0 overflow-hidden">
                                 <div className="flex items-center justify-start gap-2 pt-1.5 border-t border-neutral-100">
@@ -2277,17 +2275,15 @@ function ProductsContent() {
                                     aria-checked={isPreOrder}
                                     disabled={!isHidden}
                                     onClick={() => handleTogglePreOrder(slug, isPreOrder)}
-                                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer border ${
-                                      isPreOrder
+                                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer border ${isPreOrder
                                         ? 'bg-[#111111] border-neutral-900'
                                         : 'bg-neutral-200 border-neutral-300'
-                                    }`}
+                                      }`}
                                     title={isPreOrder ? 'Turn off pre-order' : 'Turn on pre-order'}
                                   >
                                     <span
-                                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform duration-200 ${
-                                        isPreOrder ? 'translate-x-4.5' : 'translate-x-0.5'
-                                      }`}
+                                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform duration-200 ${isPreOrder ? 'translate-x-4.5' : 'translate-x-0.5'
+                                        }`}
                                     />
                                   </button>
                                   <span className="text-[11.5px] font-medium text-neutral-700 text-left">
@@ -2356,10 +2352,10 @@ function ProductsContent() {
                     </h3>
                     <span
                       className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium capitalize ${formData.role === 'bundle'
-                          ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                          : formData.role === 'accessory'
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                            : '  text-[#111111]'
+                        ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                        : formData.role === 'accessory'
+                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                          : '  text-[#111111]'
                         }`}
                     >
                       {formData.role === 'bundle' ? 'Bundle' : formData.role === 'accessory' ? 'Accessory' : 'Standard'}
@@ -2405,8 +2401,8 @@ function ProductsContent() {
                     type="button"
                     onClick={() => setActiveDrawerTab(tab.id)}
                     className={`flex items-center gap-2 px-3.5 py-3 text-[13px] font-medium whitespace-nowrap border-b-2 transition-colors cursor-pointer ${isActive
-                        ? 'border-[#111111] text-[#111111] font-semibold'
-                        : 'border-transparent text-[#707072] hover:text-[#111111]'
+                      ? 'border-[#111111] text-[#111111] font-semibold'
+                      : 'border-transparent text-[#707072] hover:text-[#111111]'
                       }`}
                     style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
                   >
@@ -2445,8 +2441,8 @@ function ProductsContent() {
                               type="button"
                               onClick={() => setFormData({ ...formData, role: role.id })}
                               className={`p-3.5 rounded-[10px] border text-left cursor-pointer transition-all ${isSelected
-                                  ? 'border-[#111111] bg-white shadow-sm ring-1 ring-[#111111]'
-                                  : 'border-[#8d8d8d] bg-white hover:border-[#111111]'
+                                ? 'border-[#111111] bg-white shadow-sm ring-1 ring-[#111111]'
+                                : 'border-[#8d8d8d] bg-white hover:border-[#111111]'
                                 }`}
                             >
                               <div className="flex items-center justify-between mb-1">
@@ -2578,8 +2574,8 @@ function ProductsContent() {
                             type="button"
                             onClick={() => setFormData({ ...formData, gender: g.id })}
                             className={`px-5 py-2 rounded-full text-[13px] transition-all cursor-pointer ${formData.gender === g.id
-                                ? 'bg-[#111111] text-white font-medium shadow-sm'
-                                : '  text-[#707072] hover:text-[#111111] hover:bg-[#ebebeb]'
+                              ? 'bg-[#111111] text-white font-medium shadow-sm'
+                              : '  text-[#707072] hover:text-[#111111] hover:bg-[#ebebeb]'
                               }`}
                             style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
                           >
@@ -2667,8 +2663,8 @@ function ProductsContent() {
                         onDrop={handleDrop}
                         onClick={() => !isUploading && fileInputRef.current?.click()}
                         className={`relative border-2 border-dashed rounded-[12px] p-6 text-center cursor-pointer transition-all duration-200 ${isDragging
-                            ? 'border-[#111111] bg-neutral-100 scale-[1.005]'
-                            : 'border-[#d4d4d4] hover:border-[#111111] bg-[#fafafa] hover: '
+                          ? 'border-[#111111] bg-neutral-100 scale-[1.005]'
+                          : 'border-[#d4d4d4] hover:border-[#111111] bg-[#fafafa] hover: '
                           }`}
                       >
                         <input
@@ -2833,14 +2829,14 @@ function ProductsContent() {
                         <label
                           title="Custom Color"
                           className={`group relative flex items-center justify-center cursor-pointer transition-all ${formData.colorHex && !PRESET_COLORS.some((p) => p.hex.toLowerCase() === formData.colorHex.toLowerCase())
-                              ? 'scale-110'
-                              : 'hover:scale-105'
+                            ? 'scale-110'
+                            : 'hover:scale-105'
                             }`}
                         >
                           <div
                             className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-dashed border-[#8d8d8d] hover:border-[#111111] bg-[#fafafa] flex items-center justify-center transition-all ${formData.colorHex && !PRESET_COLORS.some((p) => p.hex.toLowerCase() === formData.colorHex.toLowerCase())
-                                ? 'ring-2 ring-offset-2 ring-[#111111]'
-                                : ''
+                              ? 'ring-2 ring-offset-2 ring-[#111111]'
+                              : ''
                               }`}
                             style={
                               formData.colorHex && !PRESET_COLORS.some((p) => p.hex.toLowerCase() === formData.colorHex.toLowerCase())
@@ -3010,8 +3006,8 @@ function ProductsContent() {
                           onClick={() => addGalleryImage(customImageUrl)}
                           disabled={!customImageUrl.trim()}
                           className={`h-[52px] sm:h-[54px] px-6 rounded-[8px] text-[14px] font-medium transition-all shrink-0 cursor-pointer ${customImageUrl.trim()
-                              ? 'bg-[#111111] hover:bg-black text-white active:scale-[0.99]'
-                              : 'bg-[#e5e5e5] text-[#707072] cursor-not-allowed'
+                            ? 'bg-[#111111] hover:bg-black text-white active:scale-[0.99]'
+                            : 'bg-[#e5e5e5] text-[#707072] cursor-not-allowed'
                             }`}
                           style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
                         >
@@ -3059,8 +3055,8 @@ function ProductsContent() {
                             </span>
                             <span
                               className={`text-[18px] font-bold ${cost > 0 && profit < 0
-                                  ? 'text-rose-600'
-                                  : 'text-emerald-700'
+                                ? 'text-rose-600'
+                                : 'text-emerald-700'
                                 }`}
                             >
                               {cost > 0 ? `₹${profit.toLocaleString('en-IN')}` : '—'}
@@ -3074,10 +3070,10 @@ function ProductsContent() {
                             {marginPercent !== null ? (
                               <span
                                 className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[13px] font-bold ${marginPercent >= 45
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : marginPercent >= 20
-                                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : marginPercent >= 20
+                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
                                   }`}
                               >
                                 {marginPercent}%
@@ -3283,8 +3279,8 @@ function ProductsContent() {
                                   >
                                     <div
                                       className={`w-5 h-5 rounded-[4px] flex items-center justify-center transition-colors ${isActive
-                                          ? 'bg-[#111111] text-white border border-[#111111]'
-                                          : 'bg-white border-2 border-[#8d8d8d] hover:border-[#111111]'
+                                        ? 'bg-[#111111] text-white border border-[#111111]'
+                                        : 'bg-white border-2 border-[#8d8d8d] hover:border-[#111111]'
                                         }`}
                                     >
                                       {isActive && (
@@ -3816,8 +3812,8 @@ function ProductsContent() {
                                     disabled={isAdded}
                                     onClick={() => addComboComponent(p)}
                                     className={`flex items-stretch rounded-[10px] border text-left cursor-pointer transition-colors overflow-hidden ${isAdded
-                                        ? '  border-[#e5e5e5] opacity-50 cursor-not-allowed'
-                                        : 'bg-white border-[#e5e5e5] hover:border-[#111111]'
+                                      ? '  border-[#e5e5e5] opacity-50 cursor-not-allowed'
+                                      : 'bg-white border-[#e5e5e5] hover:border-[#111111]'
                                       }`}
                                   >
                                     <div className="w-16 self-stretch shrink-0 bg-[#fafafa] border-r border-[#e5e5e5] flex items-center justify-center overflow-hidden">
@@ -3934,8 +3930,8 @@ function ProductsContent() {
                                     type="button"
                                     onClick={() => toggleColorway(slug)}
                                     className={`flex items-stretch rounded-[10px] border text-left cursor-pointer transition-colors overflow-hidden ${isLinked
-                                        ? 'bg-[#111111] text-white border-[#111111]'
-                                        : 'bg-white text-[#111111] border-[#e5e5e5] hover:border-[#111111]'
+                                      ? 'bg-[#111111] text-white border-[#111111]'
+                                      : 'bg-white text-[#111111] border-[#e5e5e5] hover:border-[#111111]'
                                       }`}
                                   >
                                     <div className="w-16 self-stretch shrink-0 bg-[#fafafa] border-r border-[#e5e5e5] flex items-center justify-center overflow-hidden">
@@ -4328,8 +4324,8 @@ function ProductsContent() {
                           : ''
                       }
                       className={`h-[42px] sm:h-[44px] px-4 sm:px-7 rounded-full text-[13px] sm:text-[14px] font-medium whitespace-nowrap shrink-0 transition-all flex items-center justify-center gap-2 shadow-sm ${isFormValid && !saving
-                          ? 'bg-[#111111] hover:bg-black text-white cursor-pointer active:scale-[0.99]'
-                          : 'bg-[#f0f0f0] text-[#a0a0a0] border border-[#e0e0e0] cursor-not-allowed opacity-80'
+                        ? 'bg-[#111111] hover:bg-black text-white cursor-pointer active:scale-[0.99]'
+                        : 'bg-[#f0f0f0] text-[#a0a0a0] border border-[#e0e0e0] cursor-not-allowed opacity-80'
                         }`}
                       style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
                     >
