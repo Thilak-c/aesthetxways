@@ -384,10 +384,66 @@ export default function CartClient({ initialStep = 'bag' }) {
   const [upiId, setUpiId] = useState('');
   const [cardDetails, setCardDetails] = useState({ number: '', expiry: '', cvv: '', name: '' });
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
-  const [isVotingCod, setIsVotingCod] = useState(false);
   const [hasVotedCod, setHasVotedCod] = useState(false);
-  const [codVoteError, setCodVoteError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState(null);
+
+  const getOrCreateCodVoterId = () => {
+    if (typeof window === 'undefined') return '';
+    try {
+      let id = localStorage.getItem('aw_cod_voter_id');
+      if (!id) {
+        id = `v_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem('aw_cod_voter_id', id);
+      }
+      return id;
+    } catch {
+      return '';
+    }
+  };
+
+  // Restore local vote flag & check prior vote across devices by email, mobile, or voterId
+  useEffect(() => {
+    let active = true;
+    let timer = null;
+    try {
+      if (localStorage.getItem('aw_cod_voted') === '1') {
+        timer = setTimeout(() => {
+          if (active) setHasVotedCod(true);
+        }, 0);
+        return () => {
+          active = false;
+          if (timer) clearTimeout(timer);
+        };
+      }
+    } catch {}
+    if (checkoutStep !== 'payment') return;
+    const email = address.email || addrEmail || '';
+    const mobile = address.mobile || '';
+    const voterId = getOrCreateCodVoterId();
+    if (!email && !mobile && !voterId) return;
+
+    const qs = new URLSearchParams();
+    if (email) qs.set('email', email);
+    if (mobile) qs.set('mobile', mobile);
+    if (voterId) qs.set('voterId', voterId);
+
+    fetch(`/api/cod-vote?${qs.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.voted) {
+          setHasVotedCod(true);
+          try {
+            localStorage.setItem('aw_cod_voted', '1');
+          } catch {}
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [checkoutStep, address.email, addrEmail, address.mobile]);
 
   // Sync cart & profile on mount
   useEffect(() => {
@@ -701,43 +757,42 @@ export default function CartClient({ initialStep = 'bag' }) {
     goToStep('payment');
   };
 
-  const handleVoteCod = async () => {
-    if (isVotingCod || hasVotedCod) return;
-    setIsVotingCod(true);
-    setCodVoteError('');
-
+  const handleVoteCod = () => {
+    if (hasVotedCod) return;
     try {
-      const res = await fetch('/api/cod-vote', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          items: cartItems,
-          orderTotal: grandTotal,
-          shippingFee: shippingCharge,
-          customerDetails: {
-            name: address.name || `${address.firstName || ''} ${address.lastName || ''}`.trim() || 'Guest Shopper',
-            mobile: address.mobile || '',
-            email: address.email || addrEmail || '',
-            houseNo: address.houseNo || '',
-            street: address.street || address.roadArea || '',
-            roadArea: address.roadArea || address.street || '',
-            city: address.city || '',
-            state: address.state || '',
-            pincode: address.pincode || '',
-          },
-        }),
-      });
-      const data = await res.json();
-      if (data?.success) {
+      if (localStorage.getItem('aw_cod_voted') === '1') {
         setHasVotedCod(true);
-      } else {
-        setCodVoteError(data?.message || 'Could not submit your vote. Please try again.');
+        return;
       }
-    } catch {
-      setCodVoteError('Could not submit your vote. Please try again.');
-    } finally {
-      setIsVotingCod(false);
-    }
+      localStorage.setItem('aw_cod_voted', '1');
+    } catch {}
+    setHasVotedCod(true);
+
+    const voterId = getOrCreateCodVoterId();
+    fetch('/api/cod-vote', {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        voterId,
+        items: cartItems,
+        orderTotal: grandTotal,
+        shippingFee: shippingCharge,
+        customerDetails: {
+          name: address.name || `${address.firstName || ''} ${address.lastName || ''}`.trim() || 'Guest Shopper',
+          mobile: address.mobile || '',
+          email: address.email || addrEmail || '',
+          houseNo: address.houseNo || '',
+          street: address.street || address.roadArea || '',
+          roadArea: address.roadArea || address.street || '',
+          city: address.city || '',
+          state: address.state || '',
+          pincode: address.pincode || '',
+        },
+      }),
+    }).catch((err) => {
+      console.error('Background COD vote request failed:', err);
+    });
   };
 
   // Helper to load Razorpay checkout script
@@ -1680,12 +1735,10 @@ export default function CartClient({ initialStep = 'bag' }) {
                     >
                       Cash on Delivery
                     </p>
-                    <span className="px-2 py-0.5 rounded-full bg-neutral-100 text-[#707072] text-[11px] font-medium">
-                      Not Available
-                    </span>
+                  
                   </div>
                   <p className="text-[13px] text-[#707072] mt-0.5">
-                    Cash on Delivery is currently unavailable
+                    Your Support can make Cash on Delivery available Soon!
                   </p>
                 </div>
               </div>
@@ -1698,26 +1751,18 @@ export default function CartClient({ initialStep = 'bag' }) {
                 <p className="text-[13px] text-[#707072] leading-relaxed">
                   Want Cash on Delivery enabled? Cast your vote below and pay online to complete your order today.
                 </p>
-                {codVoteError && (
-                  <p className="text-[12.5px] text-red-600">{codVoteError}</p>
-                )}
                 <button
                   type="button"
-                  disabled={isVotingCod || hasVotedCod}
+                  disabled={hasVotedCod}
                   onClick={handleVoteCod}
                   className={`w-full py-4 rounded-full text-[15px] font-medium transition-all flex items-center justify-center gap-2 font-['Helvetica_Now_Text_Medium',sans-serif] ${
                     hasVotedCod
                       ? 'bg-[#f0fdf4] text-[#15803d] border border-[#bbf7d0] cursor-default'
-                      : 'bg-[#111111] hover:bg-black active:scale-[0.99] text-white shadow-sm cursor-pointer disabled:opacity-75'
+                      : 'bg-[#111111] hover:bg-black active:scale-[0.99] text-white shadow-sm cursor-pointer'
                   }`}
                   style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
                 >
-                  {isVotingCod ? (
-                    <>
-                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Sending Vote...</span>
-                    </>
-                  ) : hasVotedCod ? (
+                  {hasVotedCod ? (
                     <span>Voted to Make COD Available ✓</span>
                   ) : (
                     <span>Vote to Make COD Available</span>
