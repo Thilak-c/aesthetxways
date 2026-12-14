@@ -13,6 +13,108 @@ import {
   getFallbackDeliveryDate,
   isFutureDeliveryEtd,
 } from '@/lib/deliveryDate';
+import { resolveCatalogRefs, resolveColorwayCluster } from '@/lib/productStatus';
+
+/** Reusable horizontal product strip for related, style-with, category, and recently viewed carousels. */
+function ProductCarouselSection({ title, items, keyPrefix, wishlistMap, onToggleWishlist, showBadge = false }) {
+  if (!Array.isArray(items) || items.length === 0) return null;
+
+  return (
+    <div className="mt-8 mb-6">
+      <h3
+        className="text-[20px] sm:text-[22px] font-bold text-[#111111] tracking-tight mb-4 font-['Helvetica_Now_Text_Medium',sans-serif]"
+        style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+      >
+        {title}
+      </h3>
+
+      <div className="flex gap-3.5 sm:gap-4 overflow-x-auto pb-4 scrollbar-none snap-x snap-mandatory -mx-4 px-4 sm:-mx-6 sm:px-6 scroll-px-4 sm:scroll-px-6 after:shrink-0 after:w-4 sm:after:w-6 after:content-['']">
+        {items.map((item, idx) => {
+          const isFav = wishlistMap[item.itemId];
+          const listedPrice = item.listedPrice || item.originalPrice;
+          const hasDiscount = Boolean(listedPrice && listedPrice > item.price);
+          const discountPercent = hasDiscount ? Math.round(((listedPrice - item.price) / listedPrice) * 100) : 0;
+          const isSoldOut = item.inStock === false;
+
+          return (
+            <Link
+              key={`${keyPrefix}-${item.itemId}-${idx}`}
+              href={`/product/${item.itemId}`}
+              className="w-[220px] sm:w-[240px] shrink-0 snap-start select-none cursor-pointer group block"
+            >
+              <div className="aspect-[4/5] rounded-[4px] bg-[#fafafa] relative p-3 flex items-center justify-center overflow-hidden">
+                <img
+                  src={item.mainImage || item.image || '/home/b1.webp'}
+                  alt={item.name}
+                  className={`w-full h-full object-contain mix-blend-multiply group-hover:scale-105 transition-transform duration-300 ${
+                    isSoldOut ? 'opacity-65' : ''
+                  }`}
+                />
+                {isSoldOut && (
+                  <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded bg-black/80 text-white text-[10px] font-semibold uppercase tracking-wider">
+                    {item.preOrderEnabled ? 'Pre-order' : 'Sold Out'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onToggleWishlist(item.itemId);
+                  }}
+                  className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow-xs flex items-center justify-center text-[#111111] hover:bg-neutral-50 transition-colors cursor-pointer"
+                  aria-label="Save to Wishlist"
+                >
+                  <Heart
+                    className={`w-4 h-4 transition-colors ${
+                      isFav ? 'fill-rose-500 text-rose-500' : 'text-[#111111]'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="pt-2.5">
+                {showBadge && (
+                  <span className="text-[#c83200] text-[13px] font-medium leading-none block mb-1">
+                    {isSoldOut ? (item.preOrderEnabled ? 'Pre-order' : 'Sold Out') : 'Just In'}
+                  </span>
+                )}
+                <h4
+                  className="text-[15px] sm:text-[16px] font-medium text-[#111111] leading-tight line-clamp-1 font-['Helvetica_Now_Text_Medium',sans-serif]"
+                  style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                >
+                  {item.name}
+                </h4>
+                {!showBadge && (
+                  <p className="text-[13px] sm:text-[13.5px] text-[#707072] mt-0.5 line-clamp-1">
+                    {item.color ? `${item.category || 'Apparel'} · ${item.color}` : (item.category || 'Apparel')}
+                  </p>
+                )}
+                {hasDiscount ? (
+                  <div className="flex items-center gap-1.5 mt-1.5 text-[15px] sm:text-[16px]">
+                    <span className="font-bold text-[#111111]">
+                      ₹{Number(item.price || 0).toLocaleString('en-IN')}
+                    </span>
+                    <span className="text-[13px] text-[#707072] line-through">
+                      ₹{Number(listedPrice).toLocaleString('en-IN')}
+                    </span>
+                    <span className="text-[13px] font-bold text-[#008a00]">
+                      {discountPercent}% off
+                    </span>
+                  </div>
+                ) : (
+                  <p className="text-[15px] sm:text-[16px] font-bold text-[#111111] mt-1.5">
+                    ₹{Number(item.price || 0).toLocaleString('en-IN')}
+                  </p>
+                )}
+              </div>
+            </Link>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 const SIZE_MAP = {
   S: '28',
@@ -123,7 +225,14 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
 
   // Fetch product data and full catalog if not provided via SSR
   useEffect(() => {
-    if (product && product.itemId === id && allCatalog.length > 0) {
+    const lowerTarget = String(id || '').trim().toLowerCase();
+    const matchesCurrent = product && (
+      product.itemId === id ||
+      product.slug === id ||
+      product._id === id ||
+      String(product.itemId || '').toLowerCase() === lowerTarget
+    );
+    if (matchesCurrent && allCatalog.length > 0) {
       return;
     }
     async function fetchProduct() {
@@ -136,7 +245,13 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
         const data = JSON.parse(text);
         if (data.success && Array.isArray(data.products)) {
           setAllCatalog(data.products);
-          const found = data.products.find((p) => p.itemId === id);
+          const found = data.products.find((p) =>
+            p.itemId === id ||
+            p.slug === id ||
+            p._id === id ||
+            String(p.itemId || '').toLowerCase() === lowerTarget ||
+            String(p.slug || '').toLowerCase() === lowerTarget
+          );
           if (found) {
             setProduct(found);
 
@@ -506,6 +621,32 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
   const activeImage = productImages[currentImageIndex] || product.mainImage;
   const canPreOrder = product.inStock === false && Boolean(product.preOrderEnabled);
 
+  const linkedColorwayProducts = resolveColorwayCluster(product, allCatalog);
+  const colorwayOptions = linkedColorwayProducts.length > 0 ? [product, ...linkedColorwayProducts] : [];
+  const relatedProducts = resolveCatalogRefs(product.relatedProducts, allCatalog, product);
+  const accessoryProducts = resolveCatalogRefs(product.accessories, allCatalog, product);
+  const comboProducts = resolveCatalogRefs(product.comboItems, allCatalog, product);
+  const comboRegularTotal =
+    Number(product.price || 0) +
+    comboProducts.reduce((sum, ci) => sum + Number(ci.price || 0) * (ci.comboQuantity || 1), 0);
+  const hasComboOffer = comboProducts.length > 0;
+  const comboFinalPrice = product.comboPrice && Number(product.comboPrice) > 0 ? Number(product.comboPrice) : comboRegularTotal;
+
+  const excludedMoreIds = new Set(
+    [product, ...relatedProducts]
+      .map((p) => p?.itemId)
+      .filter(Boolean)
+  );
+  const inStockCategoryCandidates = allCatalog.filter(
+    (p) => !excludedMoreIds.has(p.itemId) && p.inStock !== false && !p.isHidden && !p.hidden
+  );
+  const sameCategoryFirst = inStockCategoryCandidates.sort((a, b) => {
+    const sameA = (a.category || '').toLowerCase() === (product.category || '').toLowerCase() ? 1 : 0;
+    const sameB = (b.category || '').toLowerCase() === (product.category || '').toLowerCase() ? 1 : 0;
+    return sameB - sameA;
+  });
+  const moreFromCategoryItems = sameCategoryFirst.length > 0 ? sameCategoryFirst : allCatalog.filter((p) => p.itemId !== product.itemId);
+
   return (
     <div className="w-full bg-white select-none font-['Helvetica_Now_Text',sans-serif] text-[#111111] pb-24">
       {/* Main Container */}
@@ -666,6 +807,56 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
                 Inclusive of all taxes
               </p>
             </div>
+
+        {/* Linked Colorways Selector */}
+        {colorwayOptions.length > 1 && (
+          <div className="mt-5 lg:mt-0 mb-6">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-[14px] font-medium text-[#111111]">
+                Colour: <span className="text-[#707072] font-normal">{product.color || product.name}</span>
+              </span>
+              <span className="text-[12px] text-[#707072]">
+                {colorwayOptions.length} Colours
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              {colorwayOptions.map((cw) => {
+                const isCurrent = cw.itemId === product.itemId || cw._id === product._id;
+                const isSoldOut = cw.inStock === false;
+                const swatchBox = (
+                  <div
+                    className={`relative w-[64px] h-[64px] sm:w-[68px] sm:h-[68px] rounded-[8px] bg-[#f5f5f5] overflow-hidden flex items-center justify-center transition-all ${
+                      isCurrent
+                        ? 'border-2 border-[#111111]'
+                        : 'border border-[#e5e5e5] hover:border-[#111111]'
+                    } ${isSoldOut && !isCurrent ? 'opacity-65' : ''}`}
+                    title={`${cw.name}${cw.color ? ` (${cw.color})` : ''}${isSoldOut ? ' — Sold Out' : ''}`}
+                  >
+                    <img
+                      src={cw.mainImage || '/home/b1.webp'}
+                      alt={cw.color || cw.name}
+                      className="w-full h-full object-contain mix-blend-multiply p-1"
+                    />
+                  </div>
+                );
+
+                return isCurrent ? (
+                  <div key={`cw-${cw.itemId || cw._id}`} aria-current="true">
+                    {swatchBox}
+                  </div>
+                ) : (
+                  <Link
+                    key={`cw-${cw.itemId || cw._id}`}
+                    href={`/product/${cw.itemId}`}
+                    className="block rounded-[8px] focus:outline-none focus:ring-2 focus:ring-[#111111]"
+                  >
+                    {swatchBox}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Size Selection Section (Only shown if product has multiple sizes) */}
         {hasMultipleSizes && (
@@ -964,164 +1155,102 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
           </div>
         </div>
 
+        {/* Combo / Bundle Deal (when configured in Relationships) */}
+        {hasComboOffer && (
+          <div className="mt-6 rounded-[12px] border border-[#e5e5e5] bg-[#fafafa] p-4">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#008a00]">
+                  Bundle &amp; Save
+                </span>
+                <h3
+                  className="text-[16px] font-bold text-[#111111] font-['Helvetica_Now_Text_Medium',sans-serif]"
+                  style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                >
+                  Combo with {comboProducts.length} {comboProducts.length === 1 ? 'Item' : 'Items'}
+                </h3>
+              </div>
+              <div className="text-right">
+                <span className="text-[16px] font-bold text-[#111111]">
+                  ₹{comboFinalPrice.toLocaleString('en-IN')}
+                </span>
+                {comboRegularTotal > comboFinalPrice && (
+                  <p className="text-[12px] text-[#707072] line-through">
+                    ₹{comboRegularTotal.toLocaleString('en-IN')}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="space-y-2">
+              {comboProducts.map((ci) => (
+                <Link
+                  key={`combo-${ci.itemId}`}
+                  href={`/product/${ci.itemId}`}
+                  className="flex items-center gap-3 p-2 rounded-[8px] bg-white border border-[#ececec] hover:border-[#111111] transition-colors"
+                >
+                  <img
+                    src={ci.mainImage || '/home/b1.webp'}
+                    alt={ci.name}
+                    className="w-11 h-11 rounded object-contain bg-[#f5f5f5] p-1 shrink-0 mix-blend-multiply"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13.5px] font-medium text-[#111111] truncate">{ci.name}</p>
+                    <p className="text-[12px] text-[#707072]">
+                      ₹{Number(ci.price || 0).toLocaleString('en-IN')}
+                      {ci.comboQuantity > 1 ? ` × ${ci.comboQuantity}` : ''}
+                    </p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Thin divider before carousels */}
         <div className="border-t border-[#e5e5e5] mb-2" />
           </div>
         </div>
 
-        {/* 4. Section 1: More From {Category} (strictly matching Image 2) */}
-        <div className="mt-8 mb-6">
-          <h3
-            className="text-[20px] sm:text-[22px] font-bold text-[#111111] tracking-tight mb-4 font-['Helvetica_Now_Text_Medium',sans-serif]"
-            style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
-          >
-            {product.category?.toLowerCase() === 'apparel' || !product.category
+        {/* Linked Style With / Accessories */}
+        <ProductCarouselSection
+          title="Style With"
+          items={accessoryProducts}
+          keyPrefix="acc"
+          wishlistMap={wishlistMap}
+          onToggleWishlist={toggleCardWishlist}
+        />
+
+        {/* Linked Related Products */}
+        <ProductCarouselSection
+          title="Related Products"
+          items={relatedProducts}
+          keyPrefix="rel"
+          wishlistMap={wishlistMap}
+          onToggleWishlist={toggleCardWishlist}
+        />
+
+        {/* More From Category */}
+        <ProductCarouselSection
+          title={
+            product.category?.toLowerCase() === 'apparel' || !product.category
               ? 'More'
-              : `More From ${product.category.charAt(0).toUpperCase() + product.category.slice(1)}`}
-          </h3>
+              : `More From ${product.category.charAt(0).toUpperCase() + product.category.slice(1)}`
+          }
+          items={moreFromCategoryItems}
+          keyPrefix="more"
+          wishlistMap={wishlistMap}
+          onToggleWishlist={toggleCardWishlist}
+        />
 
-          <div className="flex gap-3.5 sm:gap-4 overflow-x-auto pb-4 scrollbar-none snap-x snap-mandatory -mx-4 px-4 sm:-mx-6 sm:px-6 scroll-px-4 sm:scroll-px-6 after:shrink-0 after:w-4 sm:after:w-6 after:content-['']">
-            {(allCatalog.filter((p) => p.itemId !== product.itemId && p.inStock !== false && !p.isHidden && !p.hidden).length > 0
-              ? allCatalog.filter((p) => p.itemId !== product.itemId && p.inStock !== false && !p.isHidden && !p.hidden)
-              : allCatalog
-            ).map((item, idx) => {
-              const isFav = wishlistMap[item.itemId];
-              const listedPrice = item.listedPrice || item.originalPrice;
-              const hasDiscount = Boolean(listedPrice && listedPrice > item.price);
-              const discountPercent = hasDiscount ? Math.round(((listedPrice - item.price) / listedPrice) * 100) : 0;
-
-              return (
-                <div
-                  key={`more-${item.itemId}-${idx}`}
-                  onClick={() => router.push(`/product/${item.itemId}`)}
-                  className="w-[220px] sm:w-[240px] shrink-0 snap-start select-none cursor-pointer group"
-                >
-                  {/* Image Container with floating heart button */}
-                  <div className="aspect-[4/5] rounded-[4px] relative p-3 flex items-center justify-center overflow-hidden">
-                    <img
-                      src={item.mainImage || item.image || '/home/b1.webp'}
-                      alt={item.name}
-                      className="w-full h-full object-contain mix-blend-multiply group-hover:scale-105 transition-transform duration-300"
-                    />
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        toggleCardWishlist(item.itemId);
-                      }}
-                      className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow-xs flex items-center justify-center text-[#111111] hover:bg-neutral-50 transition-colors"
-                      aria-label="Save to Wishlist"
-                    >
-                      <Heart
-                        className={`w-4 h-4 transition-colors ${
-                          isFav ? 'fill-rose-500 text-rose-500' : 'text-[#111111]'
-                        }`}
-                      />
-                    </button>
-                  </div>
-
-                  {/* Card Details */}
-                  <div className="pt-2.5">
-                    <h4
-                      className="text-[15px] sm:text-[16px] font-medium text-[#111111] leading-tight line-clamp-1 font-['Helvetica_Now_Text_Medium',sans-serif]"
-                      style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
-                    >
-                      {item.name}
-                    </h4>
-                    <p className="text-[13px] sm:text-[13.5px] text-[#707072] mt-0.5 line-clamp-1">
-                      {idx % 2 === 0 ? "Women's Workout Shoes" : "Women's Training Shoes"}
-                    </p>
-                    {hasDiscount ? (
-                      <div className="flex items-center gap-1.5 mt-1.5 text-[15px] sm:text-[16px]">
-                        <span className="font-bold text-[#111111]">
-                          ₹{item.price.toLocaleString('en-IN')}
-                        </span>
-                        <span className="text-[13px] text-[#707072] line-through">
-                          ₹{listedPrice.toLocaleString('en-IN')}
-                        </span>
-                        <span className="text-[13px] font-bold text-[#008a00]">
-                          {discountPercent}% off
-                        </span>
-                      </div>
-                    ) : (
-                      <p className="text-[15px] sm:text-[16px] font-bold text-[#111111] mt-1.5">
-                        ₹{item.price.toLocaleString('en-IN')}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 5. Section 2: Recently Viewed (Only shown when user has previously viewed products) */}
-        {recentlyViewed && recentlyViewed.length > 0 && (
-          <div className="mt-8 mb-6">
-            <h3
-              className="text-[20px] sm:text-[22px] font-bold text-[#111111] tracking-tight mb-4 font-['Helvetica_Now_Text_Medium',sans-serif]"
-              style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
-            >
-              Recently Viewed
-            </h3>
-
-            <div className="flex gap-3.5 sm:gap-4 overflow-x-auto pb-4 scrollbar-none snap-x snap-mandatory -mx-4 px-4 sm:-mx-6 sm:px-6 scroll-px-4 sm:scroll-px-6 after:shrink-0 after:w-4 sm:after:w-6 after:content-['']">
-              {recentlyViewed.map((item, idx) => {
-                const isFav = wishlistMap[item.itemId];
-
-                return (
-                  <div
-                    key={`rv-${item.itemId}-${idx}`}
-                    onClick={() => router.push(`/product/${item.itemId}`)}
-                    className="w-[220px] sm:w-[240px] shrink-0 snap-start select-none cursor-pointer group"
-                  >
-                    {/* Image Container with floating heart button */}
-                    <div className="aspect-[4/5] rounded-[4px] relative p-3 flex items-center justify-center overflow-hidden">
-                      <img
-                        src={item.mainImage || item.image || '/home/b2.webp'}
-                        alt={item.name}
-                        className="w-full h-full object-contain mix-blend-multiply group-hover:scale-105 transition-transform duration-300"
-                      />
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          toggleCardWishlist(item.itemId);
-                        }}
-                        className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow-xs flex items-center justify-center text-[#111111] hover:bg-neutral-50 transition-colors"
-                        aria-label="Save to Wishlist"
-                      >
-                        <Heart
-                          className={`w-4 h-4 transition-colors ${
-                            isFav ? 'fill-rose-500 text-rose-500' : 'text-[#111111]'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
-                    {/* Card Details with Just In Badge */}
-                    <div className="pt-2.5">
-                      <span className="text-[#c83200] text-[13px] font-medium leading-none block mb-1">
-                        Just In
-                      </span>
-                      <h4
-                        className="text-[15px] sm:text-[16px] font-medium text-[#111111] leading-tight line-clamp-1 font-['Helvetica_Now_Text_Medium',sans-serif]"
-                        style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
-                      >
-                        {item.name}
-                      </h4>
-                      <p className="text-[15px] sm:text-[16px] font-bold text-[#111111] mt-1">
-                        ₹{item.price.toLocaleString('en-IN')}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        {/* Recently Viewed */}
+        <ProductCarouselSection
+          title="Recently Viewed"
+          items={recentlyViewed}
+          keyPrefix="rv"
+          wishlistMap={wishlistMap}
+          onToggleWishlist={toggleCardWishlist}
+          showBadge
+        />
 
         <Footer />
       </div>

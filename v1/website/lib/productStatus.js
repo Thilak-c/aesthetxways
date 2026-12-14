@@ -113,6 +113,10 @@ export function normalizeStoreProduct(p) {
       : Array.isArray(p.colorways)
         ? p.colorways
         : [],
+    relatedProducts: Array.isArray(p.relatedProducts) ? p.relatedProducts : [],
+    accessories: Array.isArray(p.accessories) ? p.accessories : [],
+    comboItems: Array.isArray(p.comboItems) ? p.comboItems : [],
+    comboPrice: p.comboPrice ? Number(p.comboPrice) : null,
     availableSizes,
     sizeStock,
     sizeDisplayType: p.sizeDisplayType || 'alpha',
@@ -130,4 +134,127 @@ export function normalizeStoreProduct(p) {
 
 export function canPreOrderProduct(product) {
   return Boolean(isProductStockOut(product) && product?.preOrderEnabled);
+}
+
+function buildCatalogLookup(catalog) {
+  const byKey = new Map();
+  if (!Array.isArray(catalog)) return byKey;
+
+  catalog.forEach((item) => {
+    if (!item || item.isDeleted) return;
+    [item.slug, item.itemId, item.id, item._id]
+      .filter(Boolean)
+      .forEach((k) => {
+        const key = String(k).trim().toLowerCase();
+        if (key && !byKey.has(key)) byKey.set(key, item);
+      });
+  });
+
+  return byKey;
+}
+
+function getProductKeys(product) {
+  if (!product) return [];
+  return [product.slug, product.itemId, product.id, product._id]
+    .filter(Boolean)
+    .map((k) => String(k).trim().toLowerCase());
+}
+
+/**
+ * Resolve stored product relationship refs (slug/itemId/_id strings or combo objects)
+ * against the loaded catalog while preserving reference order and avoiding duplicates.
+ */
+export function resolveCatalogRefs(refs, catalog, excludeProduct = null) {
+  if (!Array.isArray(refs) || refs.length === 0 || !Array.isArray(catalog) || catalog.length === 0) {
+    return [];
+  }
+
+  const byKey = buildCatalogLookup(catalog);
+  const excludeKeys = new Set(getProductKeys(excludeProduct));
+  const seen = new Set();
+  const resolved = [];
+
+  refs.forEach((ref) => {
+    const rawKey = typeof ref === 'string'
+      ? ref
+      : ref?.slug || ref?.itemId || ref?.id || ref?._id;
+    const key = String(rawKey || '').trim().toLowerCase();
+    if (!key || excludeKeys.has(key)) return;
+
+    const match = byKey.get(key);
+    if (!match) return;
+
+    const uid = String(match._id || match.itemId || match.slug);
+    if (seen.has(uid)) return;
+    seen.add(uid);
+
+    resolved.push(
+      typeof ref === 'object' && ref !== null && 'quantity' in ref
+        ? { ...match, comboQuantity: Number(ref.quantity) || 1 }
+        : match
+    );
+  });
+
+  return resolved;
+}
+
+/**
+ * Resolve the full bidirectional/transitive colorway group connected to `product`,
+ * so linking A -> [B, C, D] displays all 4 colorways on every product in that group.
+ */
+export function resolveColorwayCluster(product, catalog) {
+  if (!product || !Array.isArray(catalog) || catalog.length === 0) {
+    return [];
+  }
+
+  const byKey = buildCatalogLookup(catalog);
+  const adjacency = new Map();
+
+  const uidOf = (item) => String(item._id || item.itemId || item.slug || '');
+  const connect = (a, b) => {
+    if (!a || !b) return;
+    const uidA = uidOf(a);
+    const uidB = uidOf(b);
+    if (!uidA || !uidB || uidA === uidB) return;
+    if (!adjacency.has(uidA)) adjacency.set(uidA, []);
+    if (!adjacency.has(uidB)) adjacency.set(uidB, []);
+    if (!adjacency.get(uidA).some((x) => uidOf(x) === uidB)) adjacency.get(uidA).push(b);
+    if (!adjacency.get(uidB).some((x) => uidOf(x) === uidA)) adjacency.get(uidB).push(a);
+  };
+
+  catalog.forEach((item) => {
+    if (!item || item.isDeleted || !Array.isArray(item.linkedColorways)) return;
+    item.linkedColorways.forEach((ref) => {
+      const target = byKey.get(String(ref || '').trim().toLowerCase());
+      if (target) connect(item, target);
+    });
+  });
+
+  // Ensure current product's direct linkedColorways edges are also indexed
+  const startNode = byKey.get(getProductKeys(product)[0]) || product;
+  if (Array.isArray(product.linkedColorways)) {
+    product.linkedColorways.forEach((ref) => {
+      const target = byKey.get(String(ref || '').trim().toLowerCase());
+      if (target) connect(startNode, target);
+    });
+  }
+
+  const startUid = uidOf(startNode);
+  const visited = new Set([startUid]);
+  const queue = [startNode];
+  const cluster = [];
+
+  while (queue.length > 0) {
+    const curr = queue.shift();
+    const neighbors = adjacency.get(uidOf(curr)) || [];
+    neighbors.forEach((next) => {
+      const nextUid = uidOf(next);
+      if (visited.has(nextUid)) return;
+      visited.add(nextUid);
+      cluster.push(next);
+      queue.push(next);
+    });
+  }
+
+  return cluster;
 }

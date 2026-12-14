@@ -3,6 +3,36 @@ import { initDb } from '@/lib/mongodb';
 
 export const dynamic = 'force-dynamic';
 
+/** Keep linkedColorways symmetric across all siblings in a colorway group on link and unlink. */
+async function syncColorwayCluster(db, canonicalSlug, nextLinked, prevLinked = []) {
+  const uniqueNext = Array.from(new Set((nextLinked || []).filter((s) => s && s !== canonicalSlug)));
+  const group = [canonicalSlug, ...uniqueNext];
+  const removed = Array.from(new Set((prevLinked || []).filter((s) => s && s !== canonicalSlug && !uniqueNext.includes(s))));
+
+  for (const removedSlug of removed) {
+    await db.collection('products').updateOne(
+      { $or: [{ slug: removedSlug }, { itemId: removedSlug }, { id: removedSlug }] },
+      { $pull: { linkedColorways: { $in: group }, colorways: { $in: group } } }
+    );
+  }
+
+  for (const siblingSlug of uniqueNext) {
+    const otherGroupMembers = group.filter((s) => s !== siblingSlug);
+    if (otherGroupMembers.length > 0) {
+      await db.collection('products').updateOne(
+        { $or: [{ slug: siblingSlug }, { itemId: siblingSlug }, { id: siblingSlug }] },
+        { $addToSet: { linkedColorways: { $each: otherGroupMembers }, colorways: { $each: otherGroupMembers } } }
+      );
+    }
+    if (removed.length > 0) {
+      await db.collection('products').updateOne(
+        { $or: [{ slug: siblingSlug }, { itemId: siblingSlug }, { id: siblingSlug }] },
+        { $pull: { linkedColorways: { $in: removed }, colorways: { $in: removed } } }
+      );
+    }
+  }
+}
+
 function normalizeProduct(p) {
   const priceNum = typeof p.priceNumber === 'number'
     ? p.priceNumber
@@ -299,6 +329,10 @@ export async function POST(request) {
     const insertResult = await db.collection('products').insertOne(newProduct);
     newProduct._id = insertResult.insertedId.toString();
 
+    if (newProduct.linkedColorways.length > 0) {
+      await syncColorwayCluster(db, newProduct.slug || newProduct.itemId, newProduct.linkedColorways, []);
+    }
+
     return NextResponse.json({ success: true, product: normalizeProduct(newProduct) });
   } catch (error) {
     console.error('[Admin Products POST Error]:', error);
@@ -444,18 +478,26 @@ export async function PATCH(request) {
     updates.updatedAt = new Date();
 
     if (Array.isArray(updates.linkedColorways) || Array.isArray(updates.colorways)) {
-      const linked = Array.isArray(updates.linkedColorways) ? updates.linkedColorways : updates.colorways;
+      const existingDoc = await db.collection('products').findOne(
+        { $or: [{ slug }, { itemId: slug }, { id: slug }, { _id: slug }] },
+        { projection: { slug: 1, itemId: 1, linkedColorways: 1, colorways: 1 } }
+      );
+      const canonicalSlug = existingDoc?.slug || existingDoc?.itemId || slug;
+      const prevLinked = Array.isArray(existingDoc?.linkedColorways)
+        ? existingDoc.linkedColorways
+        : Array.isArray(existingDoc?.colorways)
+          ? existingDoc.colorways
+          : [];
+      const linked = Array.from(
+        new Set(
+          (Array.isArray(updates.linkedColorways) ? updates.linkedColorways : updates.colorways)
+            .filter((s) => s && s !== canonicalSlug && s !== slug)
+        )
+      );
       updates.linkedColorways = linked;
       updates.colorways = linked;
 
-      for (const siblingSlug of linked) {
-        if (siblingSlug && siblingSlug !== slug) {
-          await db.collection('products').updateOne(
-            { $or: [{ slug: siblingSlug }, { itemId: siblingSlug }, { id: siblingSlug }] },
-            { $addToSet: { linkedColorways: slug, colorways: slug } }
-          );
-        }
-      }
+      await syncColorwayCluster(db, canonicalSlug, linked, prevLinked);
     }
 
     const result = await db.collection('products').updateOne(

@@ -384,6 +384,9 @@ export default function CartClient({ initialStep = 'bag' }) {
   const [upiId, setUpiId] = useState('');
   const [cardDetails, setCardDetails] = useState({ number: '', expiry: '', cvv: '', name: '' });
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+  const [isVotingCod, setIsVotingCod] = useState(false);
+  const [hasVotedCod, setHasVotedCod] = useState(false);
+  const [codVoteError, setCodVoteError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState(null);
 
   // Sync cart & profile on mount
@@ -698,6 +701,45 @@ export default function CartClient({ initialStep = 'bag' }) {
     goToStep('payment');
   };
 
+  const handleVoteCod = async () => {
+    if (isVotingCod || hasVotedCod) return;
+    setIsVotingCod(true);
+    setCodVoteError('');
+
+    try {
+      const res = await fetch('/api/cod-vote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: cartItems,
+          orderTotal: grandTotal,
+          shippingFee: shippingCharge,
+          customerDetails: {
+            name: address.name || `${address.firstName || ''} ${address.lastName || ''}`.trim() || 'Guest Shopper',
+            mobile: address.mobile || '',
+            email: address.email || addrEmail || '',
+            houseNo: address.houseNo || '',
+            street: address.street || address.roadArea || '',
+            roadArea: address.roadArea || address.street || '',
+            city: address.city || '',
+            state: address.state || '',
+            pincode: address.pincode || '',
+          },
+        }),
+      });
+      const data = await res.json();
+      if (data?.success) {
+        setHasVotedCod(true);
+      } else {
+        setCodVoteError(data?.message || 'Could not submit your vote. Please try again.');
+      }
+    } catch {
+      setCodVoteError('Could not submit your vote. Please try again.');
+    } finally {
+      setIsVotingCod(false);
+    }
+  };
+
   // Helper to load Razorpay checkout script
   const loadRazorpayScript = () => {
     return new Promise((resolve) => {
@@ -781,7 +823,7 @@ export default function CartClient({ initialStep = 'bag' }) {
         description: isPartialCod
           ? `₹200 Advance for COD Order (${totalQuantity} ${totalQuantity === 1 ? 'item' : 'items'})`
           : `Order Payment (${totalQuantity} ${totalQuantity === 1 ? 'item' : 'items'})`,
-        image: 'https://aesthetxways.com/logo.png',
+        image: 'https://aesthetxways.com/logo.jpg',
         order_id: orderId,
         one_click_checkout: false,
         remember_customer: false,
@@ -1616,56 +1658,69 @@ export default function CartClient({ initialStep = 'bag' }) {
             )}
           </div>
 
-          {/* Option 2: Cash on Delivery (Partial COD) */}
+          {/* Option 2: Cash on Delivery (Currently Not Available — Vote to Request) */}
           <div className="border border-[#e5e5e5] rounded-[16px] p-4 bg-white shadow-[0_1px_4px_rgba(0,0,0,0.02)] transition-all">
             <div
               onClick={() => {
-                setPaymentMethod('partial_cod');
-                setSelectedPaymentAccordion(selectedPaymentAccordion === 'partial_cod' ? '' : 'partial_cod');
+                setSelectedPaymentAccordion(selectedPaymentAccordion === 'cod_unavailable' ? '' : 'cod_unavailable');
               }}
               className="flex items-center justify-between cursor-pointer select-none"
             >
               <div className="flex items-center gap-3.5">
                 <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-neutral-100">
-                  <svg className="w-5 h-5 text-[#111111]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                  <svg className="w-5 h-5 text-[#707072]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
                   </svg>
                 </span>
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <p
                       className="text-[16px] font-bold text-[#111111] leading-tight font-['Helvetica_Now_Text_Medium',sans-serif]"
                       style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
                     >
                       Cash on Delivery
                     </p>
-                    
+                    <span className="px-2 py-0.5 rounded-full bg-neutral-100 text-[#707072] text-[11px] font-medium">
+                      Not Available
+                    </span>
                   </div>
                   <p className="text-[13px] text-[#707072] mt-0.5">
-                    Pay ₹200 advance now • Balance ₹{Math.max(0, grandTotal - 200).toLocaleString('en-IN')} on delivery
+                    Cash on Delivery is currently unavailable
                   </p>
                 </div>
               </div>
-              {renderPaymentCaret(selectedPaymentAccordion === 'partial_cod')}
+              {renderPaymentCaret(selectedPaymentAccordion === 'cod_unavailable')}
             </div>
 
             {renderAccordionBody(
-              selectedPaymentAccordion === 'partial_cod',
-              <div className="mt-4 pt-3.5 space-y-3.5">
+              selectedPaymentAccordion === 'cod_unavailable',
+              <div className="mt-4 pt-3.5 space-y-3 border-t border-[#f0f0f0]">
+                <p className="text-[13px] text-[#707072] leading-relaxed">
+                  Want Cash on Delivery enabled? Cast your vote below and pay online to complete your order today.
+                </p>
+                {codVoteError && (
+                  <p className="text-[12.5px] text-red-600">{codVoteError}</p>
+                )}
                 <button
                   type="button"
-                  disabled={isPlacingOrder}
-                  onClick={handlePlaceOrder}
-                  className="w-full py-4 rounded-full bg-[#111111] hover:bg-black active:scale-[0.99] text-white text-[16px] font-medium transition-all shadow-sm cursor-pointer disabled:opacity-75 flex items-center justify-center gap-2 font-['Helvetica_Now_Text_Medium',sans-serif]"
+                  disabled={isVotingCod || hasVotedCod}
+                  onClick={handleVoteCod}
+                  className={`w-full py-4 rounded-full text-[15px] font-medium transition-all flex items-center justify-center gap-2 font-['Helvetica_Now_Text_Medium',sans-serif] ${
+                    hasVotedCod
+                      ? 'bg-[#f0fdf4] text-[#15803d] border border-[#bbf7d0] cursor-default'
+                      : 'bg-[#111111] hover:bg-black active:scale-[0.99] text-white shadow-sm cursor-pointer disabled:opacity-75'
+                  }`}
                   style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
                 >
-                  {isPlacingOrder ? (
+                  {isVotingCod ? (
                     <>
                       <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Processing Advance Payment...</span>
+                      <span>Sending Vote...</span>
                     </>
+                  ) : hasVotedCod ? (
+                    <span>Voted to Make COD Available ✓</span>
                   ) : (
-                    `Pay ₹200 Advance to Confirm Order`
+                    <span>Vote to Make COD Available</span>
                   )}
                 </button>
               </div>

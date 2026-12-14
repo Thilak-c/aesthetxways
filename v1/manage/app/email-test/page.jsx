@@ -6,37 +6,43 @@ import { Mail, Send, Monitor, Smartphone, RefreshCw, CheckCircle2, AlertCircle }
 const EMAIL_TABS = [
   { id: 'admin_order', label: 'Admin Order Email', desc: 'Sent to admin on every online order' },
   { id: 'customer_order', label: 'Customer Order Email', desc: 'Sent to customer when an online order is placed' },
+  { id: 'cod_vote', label: 'COD Vote Email', desc: 'Sent to admin whenever a shopper votes for COD' },
   { id: 'admin_bill', label: 'Admin Bill Email', desc: 'Sent to admin on every new POS bill' },
   { id: 'customer_bill', label: 'Customer Bill Email', desc: 'Sent to customer when bill email is filled' },
 ];
 
 export default function EmailTestPage() {
-  const [activeTab, setActiveTab] = useState('admin_order');
+  const [activeTab, setActiveTab] = useState('cod_vote');
   const [viewport, setViewport] = useState('desktop'); // 'desktop' | 'mobile'
   const [previews, setPreviews] = useState({});
   const [recentOrders, setRecentOrders] = useState([]);
   const [recentBills, setRecentBills] = useState([]);
+  const [recentVotes, setRecentVotes] = useState([]);
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [selectedBillNumber, setSelectedBillNumber] = useState('');
+  const [selectedVoteId, setSelectedVoteId] = useState('');
   const [recipientEmail, setRecipientEmail] = useState('thilak8797@gmail.com');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [sendStatus, setSendStatus] = useState(null);
 
-  const loadPreviews = useCallback(async (orderId = '', billNumber = '') => {
+  const loadPreviews = useCallback(async (orderId = '', billNumber = '', voteId = '') => {
     setLoading(true);
     try {
       const qs = new URLSearchParams();
       if (orderId) qs.set('orderId', orderId);
       if (billNumber) qs.set('billNumber', billNumber);
+      if (voteId) qs.set('voteId', voteId);
       const res = await fetch(`/api/email-test?${qs.toString()}`, { cache: 'no-store' });
       const data = await res.json();
       if (data.success) {
         setPreviews(data.previews || {});
         setRecentOrders(data.recentOrders || []);
         setRecentBills(data.recentBills || []);
+        setRecentVotes(data.recentVotes || []);
         if (!orderId && data.orderId) setSelectedOrderId(data.orderId);
         if (!billNumber && data.billNumber) setSelectedBillNumber(data.billNumber);
+        if (!voteId && data.voteId) setSelectedVoteId(data.voteId);
       }
     } catch (err) {
       console.error('Failed loading email previews:', err);
@@ -51,12 +57,17 @@ export default function EmailTestPage() {
 
   const handleOrderChange = (newId) => {
     setSelectedOrderId(newId);
-    loadPreviews(newId, selectedBillNumber);
+    loadPreviews(newId, selectedBillNumber, selectedVoteId);
   };
 
   const handleBillChange = (newBill) => {
     setSelectedBillNumber(newBill);
-    loadPreviews(selectedOrderId, newBill);
+    loadPreviews(selectedOrderId, newBill, selectedVoteId);
+  };
+
+  const handleVoteChange = (newVoteId) => {
+    setSelectedVoteId(newVoteId);
+    loadPreviews(selectedOrderId, selectedBillNumber, newVoteId);
   };
 
   const handleSendTest = async (e) => {
@@ -73,6 +84,7 @@ export default function EmailTestPage() {
           to: recipientEmail.trim(),
           orderId: selectedOrderId,
           billNumber: selectedBillNumber,
+          voteId: selectedVoteId,
         }),
       });
       const json = await res.json();
@@ -90,6 +102,7 @@ export default function EmailTestPage() {
 
   const activePreview = previews[activeTab];
   const isOrderTab = activeTab === 'admin_order' || activeTab === 'customer_order';
+  const isVoteTab = activeTab === 'cod_vote';
 
   return (
     <div className="min-h-screen bg-[#f6f6f6] text-[#111111] p-4 sm:p-6">
@@ -134,7 +147,7 @@ export default function EmailTestPage() {
 
             <button
               type="button"
-              onClick={() => loadPreviews(selectedOrderId, selectedBillNumber)}
+              onClick={() => loadPreviews(selectedOrderId, selectedBillNumber, selectedVoteId)}
               className="p-2 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-600 hover:text-black cursor-pointer"
               title="Refresh preview data"
             >
@@ -171,9 +184,21 @@ export default function EmailTestPage() {
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 border-t border-neutral-100 items-end">
             <div className="md:col-span-4">
               <label className="block text-[11px] font-medium uppercase tracking-wider text-neutral-500 mb-1">
-                {isOrderTab ? 'Sample Order' : 'Sample Bill'}
+                {isVoteTab ? 'Sample COD Vote' : (isOrderTab ? 'Sample Order' : 'Sample Bill')}
               </label>
-              {isOrderTab ? (
+              {isVoteTab ? (
+                <select
+                  value={selectedVoteId}
+                  onChange={(e) => handleVoteChange(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-neutral-300 bg-white text-[13px] text-[#111111] outline-none focus:border-[#111111]"
+                >
+                  {recentVotes.map((v) => (
+                    <option key={v.voteId} value={v.voteId}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              ) : isOrderTab ? (
                 <select
                   value={selectedOrderId}
                   onChange={(e) => handleOrderChange(e.target.value)}

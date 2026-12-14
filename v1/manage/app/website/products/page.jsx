@@ -2055,7 +2055,8 @@ function ProductsContent() {
                     return (
                       <tr
                         key={slug}
-                        className={`h-px hover:bg-neutral-50/70 transition-colors ${isSelected ? 'bg-neutral-50/90' : isHidden ? 'bg-neutral-50/40' : ''
+                        onClick={() => openEditModal(prod)}
+                        className={`h-px cursor-pointer hover:bg-neutral-50/70 transition-colors ${isSelected ? 'bg-neutral-50/90' : isHidden ? 'bg-neutral-50/40' : ''
                           }`}
                       >
                         {/* SKU */}
@@ -2210,7 +2211,10 @@ function ProductsContent() {
                         </td>
 
                         {/* Actions */}
-                        <td className="py-3.5 px-4 whitespace-nowrap text-right">
+                        <td
+                          onClick={(e) => e.stopPropagation()}
+                          className="py-3.5 px-4 whitespace-nowrap text-right"
+                        >
                           <div className="inline-flex flex-col items-stretch">
                             <div className="flex items-center justify-start gap-2">
                               {/* Toggle Active / Inactive switch */}

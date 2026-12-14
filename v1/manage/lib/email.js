@@ -307,7 +307,7 @@ export async function sendOrderConfirmationEmail(order) {
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td align="left" style="vertical-align: middle;">
-                    <img src="https://aesthetxways.com/logo.png" alt="Aesthetx Ways" style="height: 32px; width: auto; max-width: 140px; display: block; border: 0;" />
+                    <img src="https://aesthetxways.com/logo.jpg" alt="Aesthetx Ways" style="height: 32px; width: auto; max-width: 140px; display: block; border: 0;" />
                   </td>
                   <td align="right" style="vertical-align: middle;">
                     <table cellpadding="0" cellspacing="0" border="0" style="width: 20px;">
@@ -570,7 +570,7 @@ export async function sendShippingNotificationEmail(order, awbCode, courierName)
     subject: `Your order #${orderId} is Ready to Ship! — Sonu Shoe`,
     html: `
       <div style="max-width: 500px; margin: 0 auto; font-family: 'Helvetica Now Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #111111; padding: 28px 16px; background: #ffffff;">
-        <img src="https://aesthetxways.com/logo.png" alt="Aesthetx Ways" style="height: 28px; width: auto; max-width: 140px; display: block; border: 0; margin-bottom: 16px;" />
+        <img src="https://aesthetxways.com/logo.jpg" alt="Aesthetx Ways" style="height: 28px; width: auto; max-width: 140px; display: block; border: 0; margin-bottom: 16px;" />
         <p style="font-size: 14px; font-weight: 400; font-family: 'Helvetica Now Text', sans-serif; color: #555555; line-height: 1.5; margin: 0 0 20px;">
           Hi ${name}, your order <span style="font-weight: 500; font-family: 'Helvetica Now Text Medium', sans-serif;">#${orderId}</span> has been boxed and assigned to <span style="font-weight: 500; font-family: 'Helvetica Now Text Medium', sans-serif;">${courier}</span> (AWB: <a href="https://www.delhivery.com/track/package/${awb}" target="_blank" rel="noopener noreferrer" style="color: #111111; text-decoration: underline; font-weight: 500; font-family: 'Helvetica Now Text Medium', sans-serif;">${awb}</a>).
         </p>
@@ -610,7 +610,7 @@ export async function sendOrderStatusEmail(order, template = 'ORDER_CONFIRMED') 
     subject: `Order Update #${orderId}: ${template} — Sonu Shoe`,
     html: `
       <div style="max-width: 500px; margin: 0 auto; font-family: 'Helvetica Now Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #111111; padding: 28px 16px; background: #ffffff;">
-        <img src="https://aesthetxways.com/logo.png" alt="Aesthetx Ways" style="height: 28px; width: auto; max-width: 140px; display: block; border: 0; margin-bottom: 16px;" />
+        <img src="https://aesthetxways.com/logo.jpg" alt="Aesthetx Ways" style="height: 28px; width: auto; max-width: 140px; display: block; border: 0; margin-bottom: 16px;" />
         <p style="font-size: 14px; font-weight: 400; font-family: 'Helvetica Now Text', sans-serif; color: #555555; line-height: 1.5; margin: 0 0 20px;">
           Hi ${name}, your order <span style="font-weight: 500; font-family: 'Helvetica Now Text Medium', sans-serif;">#${orderId}</span> status has been updated to: <span style="font-weight: 500; font-family: 'Helvetica Now Text Medium', sans-serif;">${template}</span>.
         </p>
@@ -820,7 +820,7 @@ function buildPOSBillTemplate(bill, { isAdmin = false, dailyStats = null } = {})
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td align="left" style="vertical-align: middle;">
-                    <img src="https://aesthetxways.com/logo.png" alt="Aesthetx Ways" style="height: 32px; width: auto; max-width: 140px; display: block; border: 0;" />
+                    <img src="https://aesthetxways.com/logo.jpg" alt="Aesthetx Ways" style="height: 32px; width: auto; max-width: 140px; display: block; border: 0;" />
                   </td>
                   <td align="right" style="vertical-align: middle;">
                     <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: #047857; text-transform: uppercase;">IN-STORE PURCHASE</span>
@@ -1132,15 +1132,43 @@ export async function computeOrderDailyStats(db, order) {
   };
 }
 
+export async function computeCodVoteDailyStats(db, voteDoc) {
+  const { dayStartUtc, dayEndUtc } = getIstDayBounds(voteDoc?.createdAt);
+  const dayVotes = await db
+    .collection('cod_votes')
+    .find({ createdAt: { $gte: dayStartUtc, $lte: dayEndUtc } })
+    .sort({ createdAt: 1, _id: 1 })
+    .toArray();
+  const totalVotesAllTime = await db.collection('cod_votes').countDocuments();
+
+  const fallbackTotal = Number(voteDoc?.totalAmount || voteDoc?.orderTotal || 0);
+  const fallbackItems = Array.isArray(voteDoc?.items)
+    ? voteDoc.items.reduce((s, it) => s + Number(it.quantity || 1), 0)
+    : 0;
+
+  return {
+    orderCount: dayVotes.length || 1,
+    revenue: dayVotes.reduce((s, v) => s + Number(v.totalAmount || v.orderTotal || 0), 0) || fallbackTotal,
+    itemsSold:
+      dayVotes.reduce(
+        (s, v) => s + (Array.isArray(v.items) ? v.items.reduce((x, it) => x + Number(it.quantity || 1), 0) : 0),
+        0
+      ) || fallbackItems,
+    totalVotesAllTime: totalVotesAllTime || 1,
+  };
+}
+
 /**
- * Shared Order Confirmation / Admin Order Email Builder (matching Website template)
+ * Shared Order Confirmation / Admin Order / Admin COD Vote Email Builder (matching Website template)
  */
-function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null } = {}) {
+function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null, isCodVote = false } = {}) {
   if (!order) return null;
 
-  const orderId = String(order.orderNumber || order.orderId || 'ORDER');
+  const showAdmin = isAdmin || isCodVote;
+  const orderId = String(order.orderNumber || order.orderId || order.voteId || (isCodVote ? 'COD-VOTE' : 'ORDER'));
   const customer = order.customer || order.customerDetails || {};
-  const customerName = escapeHtml(customer.name || customer.fullName || 'Customer');
+  const rawCustomerName = customer.name || customer.fullName || 'Customer';
+  const customerName = escapeHtml(rawCustomerName);
   const customerPhone = escapeHtml(customer.mobile || customer.phone || order.shippingAddress?.mobile || '');
   const customerEmail = escapeHtml(customer.email || order.shippingAddress?.email || '');
   const addr = order.shippingAddress || order.address || customer.address || {};
@@ -1194,7 +1222,10 @@ function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null } =
     const itemPrice = Number(it.priceNumber || it.price || 0);
     const itemQty = Number(it.quantity || 1);
     const itemTotal = itemPrice * itemQty;
-    const itemImg = it.image || 'https://aesthetxways.com/logo.png';
+    const rawImg = it.image || it.mainImage || '';
+    const itemImg = rawImg
+      ? (rawImg.startsWith('http') ? rawImg : (rawImg.startsWith('/api/uploads') ? `https://manage.aesthetxways.com${rawImg}` : `https://aesthetxways.com${rawImg.startsWith('/') ? '' : '/'}${rawImg}`))
+      : 'https://aesthetxways.com/logo.jpg';
     const safeName = escapeHtml(it.name || 'Aesthetx Ways Apparel');
 
     const imgTag = `<img src="${escapeHtml(itemImg)}" alt="${safeName}" style="width: 130px; height: 130px; object-fit: contain; display: block; border: 0;" />`;
@@ -1286,10 +1317,10 @@ function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null } =
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td align="left" style="vertical-align: middle;">
-                    <img src="https://aesthetxways.com/logo.png" alt="Aesthetx Ways" style="height: 32px; width: auto; max-width: 140px; display: block; border: 0;" />
+                    <img src="https://aesthetxways.com/logo.jpg" alt="Aesthetx Ways" style="height: 32px; width: auto; max-width: 140px; display: block; border: 0;" />
                   </td>
                   <td align="right" style="vertical-align: middle;">
-                    <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: #707072; text-transform: uppercase;">${isAdmin ? (isPreOrderOrder ? 'NEW PRE-ORDER' : 'NEW ORDER') : (isPreOrderOrder ? 'PRE-ORDER CONFIRMED' : 'CONFIRMED')}</span>
+                    <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: #707072; text-transform: uppercase;">${isCodVote ? 'COD VOTE' : (showAdmin ? (isPreOrderOrder ? 'NEW PRE-ORDER' : 'NEW ORDER') : (isPreOrderOrder ? 'PRE-ORDER CONFIRMED' : 'CONFIRMED'))}</span>
                   </td>
                 </tr>
               </table>
@@ -1299,32 +1330,36 @@ function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null } =
           <tr>
             <td bgcolor="#ffffff" style="padding-bottom: 24px; background-color: #ffffff;">
               <h1 style="font-size: 26px; font-weight: 600; color: #111111; margin: 0 0 6px; letter-spacing: -0.02em; line-height: 1.2;">
-                ${isAdmin ? `New ${isPreOrderOrder ? 'Pre-Order' : 'Order'} from ${customerName}` : `Thank you, ${customerName}!`}
+                ${isCodVote ? `${customerName} wants COD` : (showAdmin ? `New ${isPreOrderOrder ? 'Pre-Order' : 'Order'} from ${customerName}` : `Thank you, ${customerName}!`)}
               </h1>
               <div style="font-size: 13.5px; color: #707072; margin: 0;">
-                ${isPreOrderOrder ? 'Pre-Order ID' : 'Order ID'}: <strong>#${escapeHtml(orderId)}</strong>
+                ${isCodVote ? 'Vote ID' : (isPreOrderOrder ? 'Pre-Order ID' : 'Order ID')}: <strong>#${escapeHtml(orderId)}</strong>
               </div>
-              ${isPreOrderOrder ? `
+              ${isCodVote ? `
+              <div style="margin-top: 10px;">
+              
+              </div>` : (isPreOrderOrder ? `
               <div style="margin-top: 10px;">
                 <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background-color: #fffbeb; border: 1px solid #fde68a; color: #b07800; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;">
                   Pre-Order Reserved
                 </span>
-              </div>` : ''}
+              </div>` : '')}
             </td>
           </tr>
 
           <tr>
             <td bgcolor="#ffffff" style="padding-bottom: 28px; background-color: #ffffff;">
               <div style="font-size: 12px; font-weight: 600; color: #047857; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px;">
-                ${isAdmin ? 'ORDERED AT' : (isPreOrderOrder ? 'PRE-ORDER EXPECTED DELIVERY' : 'EXPECTED DELIVERY DATE')}
+                ${isCodVote ? 'VOTED AT' : (showAdmin ? 'ORDERED AT' : (isPreOrderOrder ? 'PRE-ORDER EXPECTED DELIVERY' : 'EXPECTED DELIVERY DATE'))}
               </div>
               <div style="font-size: 22px; font-weight: 600; color: #111111; letter-spacing: -0.02em;">
-                ${isAdmin ? orderPlacedDisplay : escapeHtml(expectedDateDisplay)}
+                ${showAdmin ? orderPlacedDisplay : escapeHtml(expectedDateDisplay)}
               </div>
-              ${isAdmin ? `<div style="font-size: 12.5px; color: #707072; margin-top: 4px;">Estimated Delivery: ${escapeHtml(expectedDateDisplay)}</div>` : ''}
+              ${isCodVote ? `<div style="font-size: 12.5px; color: #707072; margin-top: 4px;">Requested Payment Method: Cash on Delivery</div>` : (showAdmin ? `<div style="font-size: 12.5px; color: #707072; margin-top: 4px;">Estimated Delivery: ${escapeHtml(expectedDateDisplay)}</div>` : '')}
             </td>
           </tr>
 
+          ${!isCodVote ? `
           <tr>
             <td bgcolor="#ffffff" style="padding-bottom: 32px; background-color: #ffffff;">
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
@@ -1403,11 +1438,13 @@ function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null } =
               </table>
             </td>
           </tr>
+          ` : ''}
 
           <tr>
             <td bgcolor="#ffffff" style="padding-bottom: 24px; background-color: #ffffff;">
-              <div style="font-size: 16px; font-weight: 600; color: #111111; margin-bottom: 2px;">Logistics Tracking</div>
-              <div style="font-size: 12.5px; color: #8d8d8d; margin-bottom: 14px;">Courier: Delhivery Surface Express</div>
+              <div style="font-size: 16px; font-weight: 600; color: #111111; margin-bottom: 2px;">${isCodVote ? 'Payment Request' : 'Logistics Tracking'}</div>
+              <div style="font-size: 12.5px; color: #8d8d8d; margin-bottom: 14px;">${isCodVote ? 'Customer clicked Vote to Make COD Available at checkout' : 'Courier: Delhivery Surface Express'}</div>
+              ${!isCodVote ? `
               <div style="font-size: 11.5px; color: #111111; margin-bottom: 3px;">Courier AWB Number</div>
               ${isAwbAssigned ? `
               <div style="font-size: 15px; font-weight: 600; margin-top: 2px;">
@@ -1415,9 +1452,9 @@ function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null } =
                   ${escapeHtml(awbCode)}
                 </a>
               </div>` : `
-              <div style="font-size: 13px; color: #707072;">Assigned upon dispatch</div>`}
-              ${isAdmin && (customerPhone || customerEmail || addrStr) ? `
-              <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid #f0f0f0; font-size: 13px; line-height: 1.6; color: #333333;">
+              <div style="font-size: 13px; color: #707072;">Assigned upon dispatch</div>`}` : ''}
+              ${showAdmin && (customerPhone || customerEmail || addrStr) ? `
+              <div style="${isCodVote ? '' : 'margin-top: 16px; padding-top: 14px; border-top: 1px solid #f0f0f0; '}font-size: 13px; line-height: 1.6; color: #333333;">
                 <div style="font-size: 11px; font-weight: 600; color: #707072; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px;">Customer &amp; Shipping</div>
                 ${customerPhone ? `<div>Phone: <strong>${customerPhone}</strong></div>` : ''}
                 ${customerEmail ? `<div>Email: ${customerEmail}</div>` : ''}
@@ -1461,7 +1498,7 @@ function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null } =
             <td bgcolor="#ffffff" style="border-top: 1px solid #e5e5e5; padding-top: 16px; padding-bottom: 32px; background-color: #ffffff;">
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
-                  <td style="font-size: 17px; font-weight: 600; color: #111111;">${isPartialCod ? 'Remaining' : 'Total Paid'}</td>
+                  <td style="font-size: 17px; font-weight: 600; color: #111111;">${isCodVote ? 'Cart Total (Wants COD)' : (isPartialCod ? 'Remaining' : 'Total Paid')}</td>
                   <td align="right" style="font-size: 18px; font-weight: 700; color: #111111;">₹ ${(isPartialCod ? balanceDue : total).toLocaleString('en-IN')}</td>
                 </tr>
               </table>
@@ -1470,7 +1507,11 @@ function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null } =
 
           <tr>
             <td bgcolor="#ffffff" style="border-top: 1px solid #f0f0f0; padding-top: 24px; text-align: center; color: #888888; font-size: 12px;">
-              ${isAdmin ? `
+              ${isCodVote ? `
+              <p style="margin: 0 0 6px; color: #111111; font-weight: 600; font-size: 13px;">This was the ${formatOrdinal(stats.orderCount)} COD vote today</p>
+              <p style="margin: 0 0 4px; color: #555555;">Today's Requested COD Cart Value: <strong style="color: #111111;">₹ ${stats.revenue.toLocaleString('en-IN')}</strong></p>
+              <p style="margin: 0 0 14px; color: #555555;">Total All-Time COD Votes: <strong style="color: #111111;">${Number(dailyStats?.totalVotesAllTime || stats.orderCount)}</strong></p>
+              ` : (showAdmin ? `
               <p style="margin: 0 0 6px; color: #111111; font-weight: 600; font-size: 13px;">This was the ${formatOrdinal(stats.orderCount)} order of today</p>
               <p style="margin: 0 0 4px; color: #555555;">Today's Online Revenue: <strong style="color: #111111;">₹ ${stats.revenue.toLocaleString('en-IN')}</strong></p>
               <p style="margin: 0 0 14px; color: #555555;">Total Items Ordered Today: <strong style="color: #111111;">${stats.itemsSold}</strong></p>
@@ -1478,7 +1519,7 @@ function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null } =
               ` : `
               <p style="margin: 0 0 6px;">Need help with your order? Reach our team at support@aesthetxways.com or +91 7033769997.</p>
               <p style="margin: 0;">Aesthetx Ways • Patna, Bihar, India</p>
-              `}
+              `)}
             </td>
           </tr>
         </table>
@@ -1490,9 +1531,11 @@ function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null } =
   `;
 
   return {
-    subject: isAdmin
-      ? `New ${isPreOrderOrder ? 'Pre-Order' : 'Order'} #${orderId} from ${customer.name || customer.fullName || 'Customer'} — ₹ ${total.toLocaleString('en-IN')}`
-      : `${isPreOrderOrder ? 'Pre-Order Confirmed' : 'Order Confirmed'}: #${orderId} — Aesthetx Ways`,
+    subject: isCodVote
+      ? `${rawCustomerName} wants COD (#${orderId}) — ₹ ${total.toLocaleString('en-IN')}`
+      : (showAdmin
+        ? `New ${isPreOrderOrder ? 'Pre-Order' : 'Order'} #${orderId} from ${rawCustomerName} — ₹ ${total.toLocaleString('en-IN')}`
+        : `${isPreOrderOrder ? 'Pre-Order Confirmed' : 'Order Confirmed'}: #${orderId} — Aesthetx Ways`),
     html,
     orderId,
   };
@@ -1504,4 +1547,8 @@ export function buildAdminOrderNotificationEmail(order, dailyStats = null) {
 
 export function buildCustomerOrderConfirmationEmail(order) {
   return buildOrderEmailTemplate(order, { isAdmin: false });
+}
+
+export function buildAdminCodVoteEmail(voteDoc, dailyStats = null) {
+  return buildOrderEmailTemplate(voteDoc, { isAdmin: true, isCodVote: true, dailyStats });
 }

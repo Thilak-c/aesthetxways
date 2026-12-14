@@ -43,7 +43,7 @@ export default async function Home() {
     "@type": "Organization",
     "name": "Aesthetx Ways",
     "url": "https://aesthetxways.com",
-    "logo": "https://aesthetxways.com/logo.png",
+    "logo": "https://aesthetxways.com/logo.jpg",
     "sameAs": [
       "https://instagram.com/aesthetxways",
     ],

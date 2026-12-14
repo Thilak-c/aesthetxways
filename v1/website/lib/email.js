@@ -62,8 +62,8 @@ function formatOrdinal(n) {
   }
 }
 
-export async function computeOrderDailyStats(db, order) {
-  const created = order?.createdAt ? new Date(order.createdAt) : new Date();
+function getIstDayBounds(refDate) {
+  const created = refDate ? new Date(refDate) : new Date();
   const istOffsetMs = 5.5 * 60 * 60 * 1000;
   const istDate = new Date(created.getTime() + istOffsetMs);
   const y = istDate.getUTCFullYear();
@@ -71,6 +71,11 @@ export async function computeOrderDailyStats(db, order) {
   const d = istDate.getUTCDate();
   const dayStartUtc = new Date(Date.UTC(y, m, d) - istOffsetMs);
   const dayEndUtc = new Date(dayStartUtc.getTime() + 24 * 60 * 60 * 1000 - 1);
+  return { dayStartUtc, dayEndUtc };
+}
+
+export async function computeOrderDailyStats(db, order) {
+  const { dayStartUtc, dayEndUtc } = getIstDayBounds(order?.createdAt);
 
   const dayOrders = await db
     .collection('orders')
@@ -106,15 +111,43 @@ export async function computeOrderDailyStats(db, order) {
   };
 }
 
+export async function computeCodVoteDailyStats(db, voteDoc) {
+  const { dayStartUtc, dayEndUtc } = getIstDayBounds(voteDoc?.createdAt);
+  const dayVotes = await db
+    .collection('cod_votes')
+    .find({ createdAt: { $gte: dayStartUtc, $lte: dayEndUtc } })
+    .sort({ createdAt: 1, _id: 1 })
+    .toArray();
+  const totalVotesAllTime = await db.collection('cod_votes').countDocuments();
+
+  const fallbackTotal = Number(voteDoc?.totalAmount || voteDoc?.orderTotal || 0);
+  const fallbackItems = Array.isArray(voteDoc?.items)
+    ? voteDoc.items.reduce((s, it) => s + Number(it.quantity || 1), 0)
+    : 0;
+
+  return {
+    orderCount: dayVotes.length || 1,
+    revenue: dayVotes.reduce((s, v) => s + Number(v.totalAmount || v.orderTotal || 0), 0) || fallbackTotal,
+    itemsSold:
+      dayVotes.reduce(
+        (s, v) => s + (Array.isArray(v.items) ? v.items.reduce((x, it) => x + Number(it.quantity || 1), 0) : 0),
+        0
+      ) || fallbackItems,
+    totalVotesAllTime: totalVotesAllTime || 1,
+  };
+}
+
 /**
- * Shared Order Confirmation / Admin Order Email Builder
+ * Shared Order Confirmation / Admin Order / Admin COD Vote Email Builder
  */
-export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null } = {}) {
+export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = null, isCodVote = false } = {}) {
   if (!order) return null;
 
+  const showAdmin = isAdmin || isCodVote;
   const customer = order.customer || order.customerDetails || {};
-  const orderId = String(order.orderNumber || order.orderId || 'ORDER');
-  const customerName = escapeHtml(customer.name || customer.fullName || 'Customer');
+  const rawCustomerName = customer.name || customer.fullName || 'Customer';
+  const orderId = String(order.orderNumber || order.orderId || order.voteId || (isCodVote ? 'COD-VOTE' : 'ORDER'));
+  const customerName = escapeHtml(rawCustomerName);
   const customerPhone = escapeHtml(customer.mobile || customer.phone || order.shippingAddress?.mobile || '');
   const customerEmail = escapeHtml(customer.email || order.shippingAddress?.email || '');
   const addr = order.shippingAddress || order.address || customer.address || {};
@@ -166,7 +199,10 @@ export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = n
     const itemPrice = Number(it.priceNumber || it.price || 0);
     const itemQty = Number(it.quantity || 1);
     const itemTotal = itemPrice * itemQty;
-    const itemImg = it.image || 'https://aesthetxways.com/logo.png';
+    const rawImg = it.image || it.mainImage || '';
+    const itemImg = rawImg
+      ? (rawImg.startsWith('http') ? rawImg : (rawImg.startsWith('/api/uploads') ? `https://manage.aesthetxways.com${rawImg}` : `https://aesthetxways.com${rawImg.startsWith('/') ? '' : '/'}${rawImg}`))
+      : 'https://aesthetxways.com/logo.jpg';
     const safeName = escapeHtml(it.name || 'Aesthetx Ways Apparel');
 
     const imgTag = `<img src="${escapeHtml(itemImg)}" alt="${safeName}" style="width: 130px; height: 130px; object-fit: contain; display: block; border: 0;" />`;
@@ -260,10 +296,10 @@ export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = n
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td align="left" style="vertical-align: middle;">
-                    <img src="https://aesthetxways.com/logo.png" alt="Aesthetx Ways" style="height: 32px; width: auto; max-width: 140px; display: block; border: 0;" />
+                    <img src="https://aesthetxways.com/logo.jpg" alt="Aesthetx Ways" style="height: 32px; width: auto; max-width: 140px; display: block; border: 0;" />
                   </td>
                   <td align="right" style="vertical-align: middle;">
-                    <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: #707072; text-transform: uppercase;">${isAdmin ? (isPreOrderOrder ? 'NEW PRE-ORDER' : 'NEW ORDER') : (isPreOrderOrder ? 'PRE-ORDER CONFIRMED' : 'CONFIRMED')}</span>
+                    <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: #707072; text-transform: uppercase;">${isCodVote ? 'COD VOTE' : (showAdmin ? (isPreOrderOrder ? 'NEW PRE-ORDER' : 'NEW ORDER') : (isPreOrderOrder ? 'PRE-ORDER CONFIRMED' : 'CONFIRMED'))}</span>
                   </td>
                 </tr>
               </table>
@@ -274,17 +310,22 @@ export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = n
           <tr>
             <td bgcolor="#ffffff" style="padding-bottom: 24px; background-color: #ffffff;">
               <h1 style="font-size: 26px; font-weight: 600; color: #111111; margin: 0 0 6px; letter-spacing: -0.02em; line-height: 1.2;">
-                ${isAdmin ? `New ${isPreOrderOrder ? 'Pre-Order' : 'Order'} from ${customerName}` : `Thank you, ${customerName}!`}
+                ${isCodVote ? `${customerName} wants COD` : (showAdmin ? `New ${isPreOrderOrder ? 'Pre-Order' : 'Order'} from ${customerName}` : `Thank you, ${customerName}!`)}
               </h1>
               <div style="font-size: 13.5px; color: #707072; margin: 0;">
-                ${isPreOrderOrder ? 'Pre-Order ID' : 'Order ID'}: <strong>#${escapeHtml(orderId)}</strong>
+                ${isCodVote ? 'Vote ID' : (isPreOrderOrder ? 'Pre-Order ID' : 'Order ID')}: <strong>#${escapeHtml(orderId)}</strong>
               </div>
-              ${isPreOrderOrder ? `
+              ${isCodVote ? `
+              <div style="margin-top: 10px;">
+                <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background-color: #fffbeb; border: 1px solid #fde68a; color: #b07800; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;">
+                  Voted to Make COD Available
+                </span>
+              </div>` : (isPreOrderOrder ? `
               <div style="margin-top: 10px;">
                 <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background-color: #fffbeb; border: 1px solid #fde68a; color: #b07800; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;">
                   Pre-Order Reserved
                 </span>
-              </div>` : ''}
+              </div>` : '')}
             </td>
           </tr>
 
@@ -292,15 +333,16 @@ export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = n
           <tr>
             <td bgcolor="#ffffff" style="padding-bottom: 28px; background-color: #ffffff;">
               <div style="font-size: 12px; font-weight: 600; color: #047857; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px;">
-                ${isAdmin ? 'ORDERED AT' : (isPreOrderOrder ? 'PRE-ORDER EXPECTED DELIVERY' : 'EXPECTED DELIVERY DATE')}
+                ${isCodVote ? 'VOTED AT' : (showAdmin ? 'ORDERED AT' : (isPreOrderOrder ? 'PRE-ORDER EXPECTED DELIVERY' : 'EXPECTED DELIVERY DATE'))}
               </div>
               <div style="font-size: 22px; font-weight: 600; color: #111111; letter-spacing: -0.02em;">
-                ${isAdmin ? orderPlacedDisplay : escapeHtml(expectedDateDisplay)}
+                ${showAdmin ? orderPlacedDisplay : escapeHtml(expectedDateDisplay)}
               </div>
-              ${isAdmin ? `<div style="font-size: 12.5px; color: #707072; margin-top: 4px;">Estimated Delivery: ${escapeHtml(expectedDateDisplay)}</div>` : ''}
+              ${isCodVote ? `<div style="font-size: 12.5px; color: #707072; margin-top: 4px;">Requested Payment Method: Cash on Delivery</div>` : (showAdmin ? `<div style="font-size: 12.5px; color: #707072; margin-top: 4px;">Estimated Delivery: ${escapeHtml(expectedDateDisplay)}</div>` : '')}
             </td>
           </tr>
 
+          ${!isCodVote ? `
           <!-- 4-STEP TRACKER -->
           <tr>
             <td bgcolor="#ffffff" style="padding-bottom: 32px; background-color: #ffffff;">
@@ -380,16 +422,18 @@ export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = n
               </table>
             </td>
           </tr>
+          ` : ''}
 
           <!-- LOGISTICS TRACKING -->
           <tr>
             <td bgcolor="#ffffff" style="padding-bottom: 24px; background-color: #ffffff;">
               <div style="font-size: 16px; font-weight: 600; color: #111111; margin-bottom: 2px;">
-                Logistics Tracking
+                ${isCodVote ? 'Payment Request' : 'Logistics Tracking'}
               </div>
               <div style="font-size: 12.5px; color: #8d8d8d; margin-bottom: 14px;">
-                Courier: Delhivery Surface Express
+                ${isCodVote ? 'Customer clicked Vote to Make COD Available at checkout' : 'Courier: Delhivery Surface Express'}
               </div>
+              ${!isCodVote ? `
               <div style="font-size: 11.5px; color: #111111; margin-bottom: 3px;">
                 Courier AWB Number
               </div>
@@ -401,9 +445,9 @@ export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = n
               </div>` : `
               <div style="font-size: 13px; color: #707072;">
                 Assigned upon dispatch
-              </div>`}
-              ${isAdmin && (customerPhone || customerEmail || addrStr) ? `
-              <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid #f0f0f0; font-size: 13px; line-height: 1.6; color: #333333;">
+              </div>`}` : ''}
+              ${showAdmin && (customerPhone || customerEmail || addrStr) ? `
+              <div style="${isCodVote ? '' : 'margin-top: 16px; padding-top: 14px; border-top: 1px solid #f0f0f0; '}font-size: 13px; line-height: 1.6; color: #333333;">
                 <div style="font-size: 11px; font-weight: 600; color: #707072; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px;">Customer & Shipping</div>
                 ${customerPhone ? `<div>Phone: <strong>${customerPhone}</strong></div>` : ''}
                 ${customerEmail ? `<div>Email: ${customerEmail}</div>` : ''}
@@ -453,7 +497,7 @@ export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = n
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td style="font-size: 17px; font-weight: 600; color: #111111;">
-                    ${isPartialCod ? 'Remaining' : 'Total Paid'}
+                    ${isCodVote ? 'Cart Total (Wants COD)' : (isPartialCod ? 'Remaining' : 'Total Paid')}
                   </td>
                   <td align="right" style="font-size: 18px; font-weight: 700; color: #111111;">
                     ₹ ${(isPartialCod ? balanceDue : total).toLocaleString('en-IN')}
@@ -466,7 +510,11 @@ export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = n
           <!-- FOOTER -->
           <tr>
             <td bgcolor="#ffffff" style="border-top: 1px solid #f0f0f0; padding-top: 24px; text-align: center; color: #888888; font-size: 12px;">
-              ${isAdmin ? `
+              ${isCodVote ? `
+              <p style="margin: 0 0 6px; color: #111111; font-weight: 600; font-size: 13px;">This was the ${formatOrdinal(stats.orderCount)} COD vote today</p>
+              <p style="margin: 0 0 4px; color: #555555;">Today's Requested COD Cart Value: <strong style="color: #111111;">₹ ${stats.revenue.toLocaleString('en-IN')}</strong></p>
+              <p style="margin: 0 0 14px; color: #555555;">Total All-Time COD Votes: <strong style="color: #111111;">${Number(dailyStats?.totalVotesAllTime || stats.orderCount)}</strong></p>
+              ` : (showAdmin ? `
               <p style="margin: 0 0 6px; color: #111111; font-weight: 600; font-size: 13px;">This was the ${formatOrdinal(stats.orderCount)} order of today</p>
               <p style="margin: 0 0 4px; color: #555555;">Today's Online Revenue: <strong style="color: #111111;">₹ ${stats.revenue.toLocaleString('en-IN')}</strong></p>
               <p style="margin: 0 0 14px; color: #555555;">Total Items Ordered Today: <strong style="color: #111111;">${stats.itemsSold}</strong></p>
@@ -474,7 +522,7 @@ export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = n
               ` : `
               <p style="margin: 0 0 6px;">Need help with your order? Reach our team at support@aesthetxways.com or +91 7033769997.</p>
               <p style="margin: 0;">Aesthetx Ways • Patna, Bihar, India</p>
-              `}
+              `)}
             </td>
           </tr>
 
@@ -487,9 +535,11 @@ export function buildOrderEmailTemplate(order, { isAdmin = false, dailyStats = n
   `;
 
   return {
-    subject: isAdmin
-      ? `New ${isPreOrderOrder ? 'Pre-Order' : 'Order'} #${orderId} from ${customer.name || customer.fullName || 'Customer'} — ₹ ${total.toLocaleString('en-IN')}`
-      : `${isPreOrderOrder ? 'Pre-Order Confirmed' : 'Order Confirmed'}: #${orderId} — Aesthetx Ways`,
+    subject: isCodVote
+      ? `${rawCustomerName} wants COD (#${orderId}) — ₹ ${total.toLocaleString('en-IN')}`
+      : (showAdmin
+        ? `New ${isPreOrderOrder ? 'Pre-Order' : 'Order'} #${orderId} from ${rawCustomerName} — ₹ ${total.toLocaleString('en-IN')}`
+        : `${isPreOrderOrder ? 'Pre-Order Confirmed' : 'Order Confirmed'}: #${orderId} — Aesthetx Ways`),
     html,
     orderId,
   };
@@ -551,14 +601,13 @@ function escapeHtml(str) {
 }
 
 /**
- * Build & Send Admin Alert Email for Every New Online Order (mirrors Customer Order template)
+ * Build & Send Admin Alert Email for Every New Online Order or COD Vote (mirrors Customer Order template)
  */
 export function buildAdminOrderNotificationEmail(order, dailyStats = null) {
   return buildOrderEmailTemplate(order, { isAdmin: true, dailyStats });
 }
 
-export async function sendAdminOrderNotificationEmail(order, dailyStats = null) {
-  const built = buildAdminOrderNotificationEmail(order, dailyStats);
+async function sendAdminEmailBuilt(built, label, logId) {
   if (!built) return null;
 
   const recipients = getAdminNotificationRecipients();
@@ -572,10 +621,24 @@ export async function sendAdminOrderNotificationEmail(order, dailyStats = null) 
 
   try {
     const info = await transporter.sendMail(mailOptions);
-    console.log(`[Email Service] Sent admin order alert for #${built.orderId} to ${recipients.join(', ')}: ${info.messageId}`);
+    console.log(`[Email Service] Sent ${label} #${logId || built.orderId} to ${recipients.join(', ')}: ${info.messageId}`);
     return { success: true, messageId: info.messageId, to: recipients };
   } catch (err) {
-    console.error('[Email Service] Failed to send admin order alert:', err);
+    console.error(`[Email Service] Failed to send ${label}:`, err);
     return { success: false, error: err.message };
   }
+}
+
+export async function sendAdminOrderNotificationEmail(order, dailyStats = null) {
+  const built = buildAdminOrderNotificationEmail(order, dailyStats);
+  return sendAdminEmailBuilt(built, 'admin order alert', built?.orderId);
+}
+
+export function buildAdminCodVoteEmail(voteDoc, dailyStats = null) {
+  return buildOrderEmailTemplate(voteDoc, { isAdmin: true, isCodVote: true, dailyStats });
+}
+
+export async function sendAdminCodVoteEmail(voteDoc, dailyStats = null) {
+  const built = buildAdminCodVoteEmail(voteDoc, dailyStats);
+  return sendAdminEmailBuilt(built, 'admin COD vote alert', built?.orderId);
 }
