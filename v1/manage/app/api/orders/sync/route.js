@@ -5,13 +5,22 @@ import { fetchRazorpayOrderPayments } from '@/lib/razorpay';
 
 export const dynamic = 'force-dynamic';
 
-function mapDelhiveryStatusToFulfillment(rawStatus = '') {
+function mapDelhiveryStatusToFulfillment(rawStatus = '', rawStatusType = '') {
   const s = String(rawStatus || '').trim().toUpperCase();
-  if (!s) return null;
-  if (s === 'DELIVERED' || s === 'DL') return 'delivered';
-  if (s.includes('RTO') || s.includes('RETURNED') || s.includes('RETURN')) return 'rto';
+  const st = String(rawStatusType || '').trim().toUpperCase();
+  if (!s && !st) return null;
+  if (s === 'DELIVERED' || s === 'DL' || st === 'DL') return 'delivered';
+  if (s.includes('RTO') || s.includes('RETURNED') || s.includes('RETURN') || s.includes('DTO') || st === 'RT') return 'rto';
   if (s === 'CANCELLED' || s === 'CANCELED') return 'cancelled';
-  if (s.includes('OUT FOR DELIVERY') || s === 'OFD' || s.includes('DISPATCH') || s.includes('TRANSIT') || s.includes('REACHED')) {
+  if (
+    s.includes('OUT FOR DELIVERY') ||
+    s === 'OFD' ||
+    s.includes('DISPATCH') ||
+    s.includes('TRANSIT') ||
+    s.includes('REACHED') ||
+    s.includes('PENDING') ||
+    s === 'SHIPPED'
+  ) {
     return 'in_transit';
   }
   if (s.includes('PICKUP')) return 'pickup_scheduled';
@@ -103,14 +112,14 @@ export async function POST() {
           const shipmentTrack = trackingData?.shipment_track?.[0];
           if (!shipmentTrack) return;
 
-          const rawStatus = (shipmentTrack.current_status || shipmentTrack.status || '').toUpperCase();
+          const rawStatus = (shipmentTrack.status || shipmentTrack.current_status || '').toUpperCase();
           const edd = shipmentTrack.edd || trackingData.etd || '';
           const courierName = shipmentTrack.courier_name || 'Delhivery Surface Express';
           const activities = Array.isArray(trackingData.shipment_track_activities)
             ? trackingData.shipment_track_activities
             : [];
           const latestScan = activities[0] || null;
-          const mappedFulfillment = mapDelhiveryStatusToFulfillment(rawStatus);
+          const mappedFulfillment = mapDelhiveryStatusToFulfillment(rawStatus, shipmentTrack.status_type);
           const isPastPickup = ['in_transit', 'delivered', 'rto'].includes(mappedFulfillment);
 
           const updateDoc = {

@@ -560,24 +560,35 @@ export async function trackDelhiveryOrder({ waybill, orderId = null }) {
       const data = await res.json();
       const pkg = data?.ShipmentData?.[0]?.Shipment;
       if (pkg) {
-        const scans = (pkg.Scans || []).map((s) => ({
-          date: s.ScanDetail?.ScanDateTime || new Date().toISOString(),
-          activity: s.ScanDetail?.Instructions || s.ScanDetail?.Scan || 'Package in movement',
-          location: s.ScanDetail?.ScannedLocation || 'In Transit',
-        }));
+        const scans = (pkg.Scans || [])
+          .map((s) => ({
+            date: s.ScanDetail?.ScanDateTime || new Date().toISOString(),
+            activity: s.ScanDetail?.Instructions || s.ScanDetail?.Scan || 'Package in movement',
+            status: s.ScanDetail?.Scan || '',
+            location: s.ScanDetail?.ScannedLocation || 'In Transit',
+          }))
+          .reverse();
 
-        const statusType = pkg.Status?.StatusType || 'In Transit';
-        const status = pkg.Status?.Status || 'SHIPPED';
+        const statusType = String(pkg.Status?.StatusType || '').trim();
+        const rawStatus = String(pkg.Status?.Status || '').trim();
+        const instructions = String(pkg.Status?.Instructions || '').trim();
+        const isRto = statusType.toUpperCase() === 'RT' || rawStatus.toUpperCase().includes('RTO');
+        const effectiveStatus = isRto && !rawStatus.toUpperCase().includes('RTO')
+          ? `RTO ${rawStatus || ''}`.trim()
+          : (rawStatus || instructions || statusType || 'In Transit');
 
         return {
           tracking_data: {
             track_status: 1,
-            shipment_status: status === 'Delivered' ? 7 : 1,
+            shipment_status: effectiveStatus.toLowerCase() === 'delivered' ? 7 : 1,
             shipment_track: [
               {
                 id: 1,
-                current_status: statusType,
-                status: status.toUpperCase(),
+                current_status: effectiveStatus,
+                status: effectiveStatus.toUpperCase(),
+                status_type: statusType,
+                instructions,
+                edd: pkg.ExpectedDeliveryDate || pkg.PromisedDeliveryDate || null,
                 origin: pkg.Origin || 'Patna Hub',
                 destination: pkg.Destination || 'Customer Location',
                 courier_name: 'Delhivery Surface Express',
@@ -585,7 +596,7 @@ export async function trackDelhiveryOrder({ waybill, orderId = null }) {
               },
             ],
             shipment_track_activities: scans.length ? scans : [
-              { date: new Date().toISOString(), activity: `Delhivery: ${statusType}`, location: pkg.Origin || 'Patna Hub' }
+              { date: new Date().toISOString(), activity: `Delhivery: ${effectiveStatus}`, location: pkg.Origin || 'Patna Hub' }
             ],
             isSimulated: false,
           },

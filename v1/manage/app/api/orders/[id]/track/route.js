@@ -35,15 +35,26 @@ export async function GET(request, context) {
     });
 
     // Auto-sync status with Delhivery live status
-    const currentTrackStatus = trackingData?.tracking_data?.shipment_track?.[0]?.status;
+    const trackItem = trackingData?.tracking_data?.shipment_track?.[0];
+    const currentTrackStatus = trackItem?.status || trackItem?.current_status;
     if (currentTrackStatus) {
       const norm = String(currentTrackStatus).toUpperCase();
+      const statusType = String(trackItem?.status_type || '').toUpperCase();
       let syncedStatus = null;
-      if (norm === 'DELIVERED') {
+      if (norm === 'DELIVERED' || norm === 'DL' || statusType === 'DL') {
         syncedStatus = 'delivered';
-      } else if (norm.includes('TRANSIT') || norm.includes('DISPATCH') || norm.includes('OUT FOR DELIVERY')) {
+      } else if (norm.includes('RTO') || norm.includes('RETURN') || statusType === 'RT') {
+        syncedStatus = 'rto';
+      } else if (
+        norm.includes('TRANSIT') ||
+        norm.includes('DISPATCH') ||
+        norm.includes('OUT FOR DELIVERY') ||
+        norm.includes('REACHED') ||
+        norm.includes('PENDING') ||
+        norm === 'OFD'
+      ) {
         syncedStatus = 'in_transit';
-      } else if (norm === 'MANIFESTED' || norm === 'UD') {
+      } else if (norm === 'MANIFESTED' || norm === 'UD' || norm === 'NOT PICKED') {
         if (order.fulfillmentStatus !== 'pickup_scheduled') {
           syncedStatus = 'ready_to_ship';
         }
@@ -52,7 +63,14 @@ export async function GET(request, context) {
       if (syncedStatus && syncedStatus !== order.fulfillmentStatus) {
         await db.collection('orders').updateOne(
           { orderId },
-          { $set: { fulfillmentStatus: syncedStatus, 'delhivery.status': norm, updatedAt: new Date() } }
+          {
+            $set: {
+              fulfillmentStatus: syncedStatus,
+              'delhivery.status': norm,
+              'delhivery.currentStatus': trackItem?.current_status || norm,
+              updatedAt: new Date(),
+            },
+          }
         );
       }
     }
