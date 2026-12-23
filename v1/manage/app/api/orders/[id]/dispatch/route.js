@@ -53,13 +53,40 @@ export async function POST(request, context) {
     }
 
     const waybill = awbResult.waybill || awbResult.awbCode;
+    if (!awbResult.waybill && awbResult.success === false) {
+      return NextResponse.json(
+        { success: false, error: awbResult.error || 'Failed to generate Delhivery waybill' },
+        { status: 400 }
+      );
+    }
+
+    const labelUrl = awbResult.labelUrl || getDelhiveryLabelUrl(waybill);
+    const trackingUrl = awbResult.trackingUrl || `https://www.delhivery.com/track/package/${waybill}`;
+
     const pickupResult = await requestDelhiveryPickup({
       ...order,
       delhivery: { ...(order.delhivery || {}), waybill },
     });
 
-    const labelUrl = awbResult.labelUrl || getDelhiveryLabelUrl(waybill);
-    const trackingUrl = awbResult.trackingUrl || `https://www.delhivery.com/track/package/${waybill}`;
+    if (!pickupResult.success) {
+      await db.collection('orders').updateOne(
+        { _id: order._id },
+        {
+          $set: {
+            trackingNumber: waybill,
+            'delhivery.waybill': waybill,
+            'delhivery.courierName': awbResult.courierName || 'Delhivery Surface Express',
+            'delhivery.labelUrl': labelUrl,
+            'delhivery.trackingUrl': trackingUrl,
+            updatedAt: new Date(),
+          },
+        }
+      );
+      return NextResponse.json(
+        { success: false, error: pickupResult.error || 'Failed to schedule pickup with Delhivery', waybill },
+        { status: 400 }
+      );
+    }
 
     let waResult = null;
     if (customerPhone) {

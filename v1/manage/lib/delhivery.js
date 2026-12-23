@@ -348,7 +348,7 @@ export async function createDelhiveryShipment(order, waybill = null) {
     waybill: wbn,
     orderId: order.orderId,
     courierName: 'Delhivery Surface Express',
-    pickupLocation: DEFAULT_PICKUP_LOCATION,
+    pickupLocation: pickupLocationName,
     labelUrl,
     trackingUrl,
     cost: rateInfo?.totalCost,
@@ -411,18 +411,59 @@ export async function assignDelhiveryAWB(orderOrId) {
   };
 }
 
+function formatIstDateStr(istDate) {
+  return istDate.toISOString().split('T')[0];
+}
+
+function getNextPickupSlot(explicitPickupDate = null) {
+  const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+  const todayStr = formatIstDateStr(istNow);
+  const tomorrowStr = formatIstDateStr(new Date(istNow.getTime() + 24 * 60 * 60 * 1000));
+
+  if (explicitPickupDate) {
+    const isToday = explicitPickupDate === todayStr;
+    const istMinutes = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
+    if (!isToday || istMinutes < 13 * 60 + 30) {
+      return { date: explicitPickupDate, time: '14:00:00', todayStr, tomorrowStr };
+    }
+    const nextHour = Math.min(18, istNow.getUTCHours() + 1);
+    return { date: explicitPickupDate, time: `${String(nextHour).padStart(2, '0')}:00:00`, todayStr, tomorrowStr };
+  }
+
+  const istMinutes = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
+  if (istMinutes < 13 * 60 + 30) {
+    return { date: todayStr, time: '14:00:00', todayStr, tomorrowStr };
+  }
+  if (istMinutes < 17 * 60) {
+    const slotHour = Math.min(18, Math.max(15, istNow.getUTCHours() + 1));
+    return { date: todayStr, time: `${String(slotHour).padStart(2, '0')}:00:00`, todayStr, tomorrowStr };
+  }
+  return { date: tomorrowStr, time: '14:00:00', todayStr, tomorrowStr };
+}
+
+function extractDelhiveryError(data, statusCode) {
+  if (!data) return `Delhivery pickup request failed (HTTP ${statusCode})`;
+  if (typeof data === 'string') return data;
+  const direct = data.pickup_time || data.pickup_date || data.pickup_location || data.prepaid || data.message || data.error;
+  if (direct) return String(direct);
+  const firstVal = Object.values(data).flat().find(Boolean);
+  return firstVal ? String(firstVal) : `Delhivery pickup request failed (HTTP ${statusCode})`;
+}
+
 /**
  * Schedules courier pickup with Delhivery
  */
 export async function requestDelhiveryPickup(shipmentIdOrOrder, pickupDate = null) {
-  const formattedDate = pickupDate || new Date().toISOString().split('T')[0];
-  const pickupTime = '14:00:00';
-  const pickupLocation = DEFAULT_PICKUP_LOCATION;
+  const orderObj = shipmentIdOrOrder && typeof shipmentIdOrOrder === 'object' ? shipmentIdOrOrder : null;
+  const pickupLocation =
+    orderObj?.delhivery?.pickupLocation ||
+    ((orderObj?.pickupLocation === 'gaya' || orderObj?.hub === 'gaya')
+      ? (process.env.DELHIVERY_GAYA_HUB || 'Aesthetx Ways Gaya Hub')
+      : DEFAULT_PICKUP_LOCATION);
 
-  let pickupToken = `DLV-${Date.now().toString().slice(-6)}`;
-  let pickupNotice = null;
+  const slot = getNextPickupSlot(pickupDate);
 
-  try {
+  const submitPickup = async (dateStr, timeStr) => {
     const res = await fetch(`${DELHIVERY_BASE_URL}/fm/request/new/`, {
       method: 'POST',
       headers: {
@@ -430,27 +471,41 @@ export async function requestDelhiveryPickup(shipmentIdOrOrder, pickupDate = nul
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        pickup_time: pickupTime,
-        pickup_date: formattedDate,
+        pickup_time: timeStr,
+        pickup_date: dateStr,
         pickup_location: pickupLocation,
         expected_package_count: 1,
       }),
     });
-
     const data = await res.json().catch(() => null);
-    if (res.ok && data?.pickup_id) {
-      pickupToken = String(data.pickup_id);
+    return { ok: Boolean(res.ok && data?.pickup_id), status: res.status, data };
+  };
+
+  try {
+    let attempt = await submitPickup(slot.date, slot.time);
+    let scheduledDate = slot.date;
+
+    // If today's slot is rejected as in the past / past cutoff, automatically fall back to tomorrow 2 PM IST
+    if (!attempt.ok && !pickupDate && slot.date === slot.todayStr) {
+      const msg = extractDelhiveryError(attempt.data, attempt.status).toLowerCase();
+      if (msg.includes('past') || msg.includes('time') || msg.includes('cutoff')) {
+        attempt = await submitPickup(slot.tomorrowStr, '14:00:00');
+        scheduledDate = slot.tomorrowStr;
+      }
+    }
+
+    if (attempt.ok) {
       return {
         success: true,
         pickupStatus: 'SCHEDULED',
-        pickupToken,
-        pickupScheduledDate: formattedDate,
+        pickupToken: String(attempt.data.pickup_id),
+        pickupScheduledDate: scheduledDate,
         pickupLocation,
         isSimulated: false,
       };
     }
 
-    const errMsg = data?.prepaid || data?.message || data?.error || `Delhivery pickup request failed (HTTP ${res.status})`;
+    const errMsg = extractDelhiveryError(attempt.data, attempt.status);
     return {
       success: false,
       error: errMsg,

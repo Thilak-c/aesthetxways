@@ -25,7 +25,7 @@ export async function POST(request, context) {
     const waybill = order.delhivery?.waybill || order.shiprocket?.awbCode || order.shiprocket?.shipmentId;
 
     // 1. Request pickup from Delhivery Production
-    const pickupResult = await requestDelhiveryPickup(waybill);
+    const pickupResult = await requestDelhiveryPickup(order);
     if (!pickupResult.success) {
       return NextResponse.json({
         success: false,
@@ -66,6 +66,7 @@ export async function POST(request, context) {
       'delhivery.status': 'PICKUP_SCHEDULED',
       'delhivery.pickupToken': pickupResult.pickupToken,
       'delhivery.pickupScheduledDate': pickupResult.pickupScheduledDate,
+      'delhivery.pickupLocation': pickupResult.pickupLocation,
       'delhivery.pickupScheduledAt': new Date(),
       'delhivery.labelUrl': labelUrl,
       // Backward compatibility fields
