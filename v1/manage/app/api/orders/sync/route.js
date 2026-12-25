@@ -143,7 +143,8 @@ export async function POST() {
           if (mappedFulfillment && mappedFulfillment !== order.fulfillmentStatus) {
             updateDoc.fulfillmentStatus = mappedFulfillment;
             if (mappedFulfillment === 'delivered') {
-              updateDoc.deliveredAt = new Date();
+              const scanDate = latestScan?.date ? new Date(latestScan.date) : null;
+              updateDoc.deliveredAt = scanDate && !isNaN(scanDate.getTime()) ? scanDate : new Date();
             }
           }
 

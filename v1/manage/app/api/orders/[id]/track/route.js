@@ -34,11 +34,15 @@ export async function GET(request, context) {
       orderId,
     });
 
-    // Auto-sync status with Delhivery live status
+    // Auto-sync status and full scan activities with Delhivery live status
     const trackItem = trackingData?.tracking_data?.shipment_track?.[0];
+    const activities = Array.isArray(trackingData?.tracking_data?.shipment_track_activities)
+      ? trackingData.tracking_data.shipment_track_activities
+      : [];
+    const latestScan = activities[0] || null;
     const currentTrackStatus = trackItem?.status || trackItem?.current_status;
-    if (currentTrackStatus) {
-      const norm = String(currentTrackStatus).toUpperCase();
+    if (currentTrackStatus || activities.length > 0) {
+      const norm = String(currentTrackStatus || '').toUpperCase();
       const statusType = String(trackItem?.status_type || '').toUpperCase();
       let syncedStatus = null;
       if (norm === 'DELIVERED' || norm === 'DL' || statusType === 'DL') {
@@ -60,19 +64,23 @@ export async function GET(request, context) {
         }
       }
 
+      const updateFields = {
+        updatedAt: new Date(),
+        'delhivery.lastSyncedAt': new Date(),
+      };
+      if (norm) updateFields['delhivery.status'] = norm;
+      if (trackItem?.current_status || norm) updateFields['delhivery.currentStatus'] = trackItem?.current_status || norm;
+      if (trackItem?.edd) updateFields['delhivery.edd'] = trackItem.edd;
+      if (activities.length > 0) updateFields['delhivery.activities'] = activities;
+      if (latestScan?.location) updateFields['delhivery.currentHub'] = latestScan.location;
+      if (latestScan?.activity) updateFields['delhivery.latestActivity'] = latestScan.activity;
+      if (latestScan?.date) updateFields['delhivery.latestScanAt'] = latestScan.date;
       if (syncedStatus && syncedStatus !== order.fulfillmentStatus) {
-        await db.collection('orders').updateOne(
-          { orderId },
-          {
-            $set: {
-              fulfillmentStatus: syncedStatus,
-              'delhivery.status': norm,
-              'delhivery.currentStatus': trackItem?.current_status || norm,
-              updatedAt: new Date(),
-            },
-          }
-        );
+        updateFields.fulfillmentStatus = syncedStatus;
+        if (syncedStatus === 'delivered') updateFields.deliveredAt = new Date();
       }
+
+      await db.collection('orders').updateOne({ orderId }, { $set: updateFields });
     }
 
     return NextResponse.json({

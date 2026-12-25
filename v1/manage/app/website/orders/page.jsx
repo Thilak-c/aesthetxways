@@ -42,6 +42,8 @@ import {
   Trash2,
   RotateCcw,
   AlertCircle,
+  Upload,
+  IndianRupee,
 } from 'lucide-react';
 
 // --- SIGNATURE ANIMATED FLOATING FORM SYSTEM (MATCHING PRODUCT ADD FORM) ---
@@ -371,6 +373,144 @@ function getOrderShipping(ord) {
   return ord?.delhivery?.waybill || !ord?.shiprocket?.awbCode ? (ord?.delhivery || ord?.shiprocket || {}) : (ord?.shiprocket || ord?.delhivery || {});
 }
 
+function parseDelhiveryDate(raw) {
+  if (!raw) return null;
+  if (raw instanceof Date) return isNaN(raw.getTime()) ? null : raw;
+  const s = String(raw).trim();
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s);
+  const normalized = !hasTz && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) ? `${s}+05:30` : s;
+  const d = new Date(normalized);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function formatScanTimestamp(raw, { withYear = false } = {}) {
+  const d = parseDelhiveryDate(raw);
+  if (!d) return raw ? String(raw) : '';
+  const datePart = d.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    ...(withYear ? { year: 'numeric' } : {}),
+  });
+  const timePart = d
+    .toLocaleTimeString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+    .toLowerCase();
+  return withYear ? `${datePart} • ${timePart}` : `${datePart}, ${timePart}`;
+}
+
+function buildDeliveryTimeline(order, activities, stage) {
+  const sortedAsc = [...(Array.isArray(activities) ? activities : [])]
+    .map((act, idx) => ({ act, idx, ts: parseDelhiveryDate(act?.date)?.getTime() || 0 }))
+    .sort((a, b) => (a.ts !== b.ts ? a.ts - b.ts : a.idx - b.idx))
+    .map((x) => x.act);
+
+  const buckets = {
+    manifested: [],
+    ready_to_ship: [],
+    pickup_scheduled: [],
+    in_transit: [],
+    out_for_delivery: [],
+    delivered: [],
+  };
+
+  let cursor = 'manifested';
+  const rank = {
+    manifested: 0,
+    ready_to_ship: 1,
+    pickup_scheduled: 2,
+    in_transit: 3,
+    out_for_delivery: 4,
+    delivered: 5,
+  };
+  const advanceTo = (target) => {
+    if (rank[target] > rank[cursor]) cursor = target;
+  };
+
+  for (const act of sortedAsc) {
+    const text = `${act?.activity || ''} ${act?.status || ''}`.toLowerCase();
+    if (text.includes('delivered to consignee') || text === 'delivered' || text.includes('paid through link')) {
+      advanceTo('delivered');
+    } else if (
+      text.includes('out for delivery') ||
+      text.includes('call placed to consignee') ||
+      text.includes('consignee unavailable') ||
+      text.includes('undelivered')
+    ) {
+      advanceTo('out_for_delivery');
+    } else if (
+      text.includes('origin center') ||
+      text.includes('added to bag') ||
+      text.includes('bag added') ||
+      text.includes('vehicle departed') ||
+      text.includes('trip arrived') ||
+      text.includes('received at facility') ||
+      text.includes('recieved at') ||
+      text.includes('weight captured') ||
+      text.includes('in transit') ||
+      text.includes('rto')
+    ) {
+      advanceTo('in_transit');
+    } else if (
+      text.includes('pickup') ||
+      text.includes('shipper') ||
+      text.includes('picked up') ||
+      text.includes('package details changed')
+    ) {
+      advanceTo('pickup_scheduled');
+    } else if (text.includes('manifest')) {
+      advanceTo('manifested');
+    }
+    buckets[cursor].push(act);
+  }
+
+  let reachedRank = Math.max(
+    stage === 'delivered' ? 5 : stage === 'in_transit' ? 3 : stage === 'pickups' ? 2 : stage === 'ready_to_ship' ? 1 : 0,
+    ...Object.entries(buckets)
+      .filter(([, list]) => list.length > 0)
+      .map(([key]) => rank[key])
+  );
+
+  const manifestTs =
+    buckets.manifested[0]?.date ||
+    order?.delhivery?.createdAt ||
+    order?.shiprocket?.awbAssignedAt ||
+    order?.createdAt;
+  const readyTs =
+    order?.delhivery?.awbAssignedAt ||
+    order?.shiprocket?.awbAssignedAt ||
+    order?.delhivery?.createdAt ||
+    manifestTs;
+  const pickupTs =
+    buckets.pickup_scheduled[0]?.date ||
+    order?.delhivery?.pickupScheduledAt ||
+    order?.shiprocket?.pickupScheduledAt ||
+    '';
+  const transitTs = buckets.in_transit[0]?.date || '';
+  const ofdTs = buckets.out_for_delivery[0]?.date || '';
+  const deliveredTs =
+    buckets.delivered[buckets.delivered.length - 1]?.date ||
+    order?.deliveredAt ||
+    '';
+
+  const rtoLabel = stage === 'rto';
+  return [
+    { key: 'manifested', label: 'Order manifested', timestamp: manifestTs, scans: buckets.manifested },
+    { key: 'ready_to_ship', label: 'Ready to ship', timestamp: readyTs, scans: buckets.ready_to_ship },
+    { key: 'pickup_scheduled', label: 'Pickup scheduled', timestamp: pickupTs, scans: buckets.pickup_scheduled },
+    { key: 'in_transit', label: rtoLabel ? 'In-transit / RTO' : 'In-transit', timestamp: transitTs, scans: buckets.in_transit },
+    { key: 'out_for_delivery', label: 'Out for delivery', timestamp: ofdTs, scans: buckets.out_for_delivery },
+    { key: 'delivered', label: rtoLabel ? 'Returned / Closing' : 'Delivered', timestamp: deliveredTs, scans: buckets.delivered },
+  ].map((step) => ({
+    ...step,
+    completed: rank[step.key] <= reachedRank,
+  }));
+}
+
 function getOrderWaybill(ord) {
   return ord?.delhivery?.waybill || ord?.shiprocket?.awbCode || ord?.trackingNumber || null;
 }
@@ -584,6 +724,12 @@ function OrdersContent() {
   const [productPickerSearch, setProductPickerSearch] = useState('');
   const [newProductSize, setNewProductSize] = useState('M');
   const [newProductQty, setNewProductQty] = useState(1);
+  const [showCodPayoutsModal, setShowCodPayoutsModal] = useState(false);
+  const [codUploadLoading, setCodUploadLoading] = useState(false);
+  const [editingUtrOrderId, setEditingUtrOrderId] = useState(null);
+  const [utrForm, setUtrForm] = useState({ utr: '', remittanceNumber: '', remittanceDate: '', remittedAmount: '' });
+  const [savingUtr, setSavingUtr] = useState(false);
+  const codCsvInputRef = useRef(null);
   const [sellerSettings, setSellerSettings] = useState({
     companyName: 'Aesthetx Ways',
     addressLine1: 'Kankarbagh Colony More, Ghrounda',
@@ -660,20 +806,41 @@ function OrdersContent() {
     return lines;
   };
 
-  const getRemittanceInfo = (ord) => {
-    if (!ord) return { isRemitted: false, label: 'Remittance Scheduled:', value: '—', dateText: null };
+  const isCodOrder = (ord) => {
+    const m = String(ord?.payment?.method || ord?.paymentMethod || '').toLowerCase();
+    return m === 'partial_cod' || m === 'cod' || m === 'full_cod';
+  };
 
+  const getOrderCodAmount = (ord) => {
     const ship = getOrderShipping(ord);
-    const utr = ship?.remittanceUtr || ship?.remittance?.remittanceUtr;
-    const remDate = ship?.remittanceDate || ship?.remittance?.remittanceDate;
-    if (utr) {
+    return Number(
+      ord?.payment?.balanceDue ??
+      ord?.payment?.codBalance ??
+      ship?.remittedAmount ??
+      ship?.remittance?.codAmount ??
+      ord?.totalAmount ??
+      0
+    );
+  };
+
+  const getRemittanceInfo = (ord) => {
+    if (!ord) {
       return {
-        isRemitted: true,
-        label: 'Remitted:',
-        value: `UTR: ${utr}`,
-        dateText: remDate ? new Date(remDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : null,
+        isRemitted: false,
+        label: 'Expected Transfer (48h):',
+        value: '—',
+        dateText: null,
+        utr: '',
+        remittanceNumber: '',
+        deliveredDate: null,
+        expectedDate: null,
       };
     }
+
+    const ship = getOrderShipping(ord);
+    const utr = ship?.remittanceUtr || ship?.remittance?.remittanceUtr || '';
+    const remittanceNumber = ship?.remittanceNumber || ship?.remittance?.remittanceNumber || '';
+    const remDate = ship?.remittanceDate || ship?.remittance?.remittanceDate;
 
     let delDate = null;
     const rawDel = ship?.deliveredDate || ord.deliveredAt || ship?.remittance?.deliveredDate;
@@ -693,7 +860,7 @@ function OrdersContent() {
     }
 
     if (!delDate && ship?.activities?.length) {
-      const delActivity = ship.activities.find((a) => (a.status || '').toLowerCase() === 'delivered');
+      const delActivity = ship.activities.find((a) => String(a.status || a.activity || '').toLowerCase().includes('delivered'));
       if (delActivity?.date) {
         const d = new Date(delActivity.date);
         if (!isNaN(d.getTime())) delDate = d;
@@ -704,16 +871,96 @@ function OrdersContent() {
       delDate = ord.updatedAt ? new Date(ord.updatedAt) : new Date();
     }
 
-    const startDate = new Date(delDate.getTime() + 9 * 24 * 60 * 60 * 1000);
-    const endDate = new Date(delDate.getTime() + 14 * 24 * 60 * 60 * 1000);
+    const expectedDate = new Date(delDate.getTime() + 48 * 60 * 60 * 1000);
     const fmt = (d) => d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+
+    if (utr) {
+      return {
+        isRemitted: true,
+        label: 'Bank Transaction ID:',
+        value: `UTR: ${utr}`,
+        utr,
+        remittanceNumber,
+        dateText: remDate ? fmt(new Date(remDate)) : null,
+        deliveredDate: delDate,
+        expectedDate,
+      };
+    }
 
     return {
       isRemitted: false,
-      label: 'Remittance Scheduled:',
-      value: `${fmt(startDate)} - ${fmt(endDate)}`,
+      label: 'Expected Transfer (48h):',
+      value: `By ${fmt(expectedDate)}`,
+      utr: '',
+      remittanceNumber,
       dateText: null,
+      deliveredDate: delDate,
+      expectedDate,
     };
+  };
+
+  const handleUploadRemittanceCsv = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setCodUploadLoading(true);
+      const csvText = await file.text();
+      const res = await fetch('/api/orders/remittance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ csvText }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(`✓ Updated ${data.updatedCount} COD orders (${data.unmatchedCount || 0} unmatched)`);
+        await fetchOrders();
+      } else {
+        alert(data.error || 'Failed to import remittance CSV');
+      }
+    } catch (err) {
+      console.error('Remittance CSV upload error:', err);
+      alert('Failed to read or upload remittance CSV');
+    } finally {
+      setCodUploadLoading(false);
+      if (e.target) e.target.value = '';
+    }
+  };
+
+  const handleSaveManualUtr = async (orderId, defaultAmount = '') => {
+    if (!utrForm.utr.trim()) {
+      alert('Please enter the Bank Transaction ID (UTR) or Remittance Number.');
+      return;
+    }
+    try {
+      setSavingUtr(true);
+      const res = await fetch('/api/orders/remittance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId,
+          utr: utrForm.utr.trim(),
+          remittanceNumber: utrForm.remittanceNumber.trim(),
+          remittanceDate: utrForm.remittanceDate || new Date().toISOString().slice(0, 10),
+          remittedAmount: utrForm.remittedAmount || defaultAmount,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(`✓ Recorded COD UTR for #${orderId}`);
+        setOrders((prev) => prev.map((o) => (o.orderId === orderId ? data.order : o)));
+        if (selectedOrder?.orderId === orderId) {
+          setSelectedOrder(data.order);
+        }
+        setEditingUtrOrderId(null);
+      } else {
+        alert(data.error || 'Failed to save UTR');
+      }
+    } catch (err) {
+      console.error('Save UTR error:', err);
+      alert('Network error while saving UTR');
+    } finally {
+      setSavingUtr(false);
+    }
   };
 
   useEffect(() => {
@@ -2078,6 +2325,49 @@ function OrdersContent() {
     return { toDispatch, pickupToday, deliveryToday, attention, todayLabelUrls };
   }, [orders]);
 
+  const codPayoutStats = useMemo(() => {
+    const deliveredCod = [];
+    let pendingAmount = 0;
+    let pendingCount = 0;
+    let remittedAmount = 0;
+    let remittedCount = 0;
+    let inTransitCodAmount = 0;
+    let inTransitCodCount = 0;
+
+    for (const ord of orders) {
+      if (ord.payment?.status === 'PENDING_PAYMENT') continue;
+      if (!isCodOrder(ord)) continue;
+      const stage = getOrderStage(ord);
+      if (stage === 'cancelled' || stage === 'rto') continue;
+
+      const codAmt = getOrderCodAmount(ord);
+      if (stage === 'delivered') {
+        const rem = getRemittanceInfo(ord);
+        deliveredCod.push({ ord, rem, codAmt });
+        if (rem.isRemitted) {
+          remittedAmount += Number(getOrderShipping(ord)?.remittedAmount || codAmt);
+          remittedCount += 1;
+        } else {
+          pendingAmount += codAmt;
+          pendingCount += 1;
+        }
+      } else if (stage === 'pickups' || stage === 'in_transit' || stage === 'ready_to_ship' || stage === 'new') {
+        inTransitCodAmount += codAmt;
+        inTransitCodCount += 1;
+      }
+    }
+
+    return {
+      deliveredCod,
+      pendingAmount,
+      pendingCount,
+      remittedAmount,
+      remittedCount,
+      inTransitCodAmount,
+      inTransitCodCount,
+    };
+  }, [orders]);
+
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return orders.filter((ord) => {
@@ -2117,6 +2407,7 @@ function OrdersContent() {
       if (quickFilter === 'pickup_today') return isOrderPickupToday(ord);
       if (quickFilter === 'delivery_today') return isOrderOutForDeliveryToday(ord);
       if (quickFilter === 'attention') return hasOrderException(ord);
+      if (quickFilter === 'cod_pending') return stage === 'delivered' && isCodOrder(ord) && !getRemittanceInfo(ord).isRemitted;
 
       if (activeTab === 'all') return true;
       return stage === activeTab;
@@ -2298,7 +2589,7 @@ function OrdersContent() {
         </div>
 
         {/* 1B. TODAY'S DISPATCH & LIVE PARCEL COMMAND BAR */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 mb-3.5 sm:mb-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3 mb-3.5 sm:mb-5">
           <button
             type="button"
             onClick={() => {
@@ -2394,6 +2685,32 @@ function OrdersContent() {
               {dailyStats.attention}
             </p>
             <p className="text-[10px] sm:text-[11px] text-neutral-500 mt-0.5 truncate">Exceptions / failed sync</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowCodPayoutsModal(true)}
+            className={`col-span-2 sm:col-span-1 text-left p-2.5 sm:p-3.5 rounded-lg sm:rounded-xl border transition-all cursor-pointer ${
+              quickFilter === 'cod_pending'
+                ? 'border-[#111111] bg-neutral-100/80 shadow-xs'
+                : 'border-neutral-200 bg-white hover:border-neutral-400'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[10px] sm:text-[11px] tracking-wider text-neutral-500 truncate">COD Payouts (48h)</span>
+              <IndianRupee className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-neutral-700 shrink-0" />
+            </div>
+            <div className="flex items-baseline justify-between gap-1.5 mt-0.5 sm:mt-1">
+              <p className="text-[18px] sm:text-[22px] font-medium text-[#111111] leading-tight">
+                ₹{codPayoutStats.pendingAmount.toLocaleString('en-IN')}
+              </p>
+              <span className="text-[10px] sm:text-[11px] font-medium text-[#111111] underline hover:opacity-80 shrink-0">
+                Manage / CSV
+              </span>
+            </div>
+            <p className="text-[10px] sm:text-[11px] text-neutral-500 mt-0.5 truncate">
+              {codPayoutStats.pendingCount} pending · Settled ₹{codPayoutStats.remittedAmount.toLocaleString('en-IN')}
+            </p>
           </button>
         </div>
 
@@ -3846,30 +4163,54 @@ function OrdersContent() {
 
                 {/* COD Remittance Panel (when delivered & COD) */}
                 {(getOrderStage(selectedOrder) === 'delivered') &&
-                  (selectedOrder.payment?.method === 'cod' || selectedOrder.payment?.method === 'full_cod' || selectedOrder.payment?.method === 'partial_cod') && (() => {
+                  isCodOrder(selectedOrder) && (() => {
                     const rem = getRemittanceInfo(selectedOrder);
-                    const ship = getOrderShipping(selectedOrder);
-                    const codAmt = selectedOrder.payment?.balanceDue || selectedOrder.payment?.codBalance || ship?.remittance?.codAmount || selectedOrder.totalAmount || 0;
+                    const codAmt = getOrderCodAmount(selectedOrder);
                     const courier = getOrderCourier(selectedOrder);
+                    const isEditingThisUtr = editingUtrOrderId === selectedOrder.orderId;
                     return (
                       <div className="p-3.5 rounded-lg bg-[#f4f4f4] border border-neutral-200/80 space-y-2 text-[12px]">
                         <div className="flex items-center justify-between pb-1.5 border-b border-neutral-200">
-                          <span className="text-[11px] font-medium   tracking-wider text-neutral-700">
+                          <span className="text-[11px] font-medium tracking-wider text-neutral-700">
                             Delhivery COD Remittance
                           </span>
-                          <span className={`px-2 py-0.5 rounded text-[10.5px] font-medium ${
-                            rem.isRemitted ? 'bg-emerald-100 text-emerald-800' : 'bg-neutral-200 text-neutral-800'
-                          }`}>
-                            {rem.isRemitted ? 'REMITTED' : 'SCHEDULED'}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className={`px-2 py-0.5 rounded text-[10.5px] font-medium ${
+                              rem.isRemitted ? 'bg-emerald-100 text-emerald-800' : 'bg-neutral-200 text-neutral-800'
+                            }`}>
+                              {rem.isRemitted ? 'REMITTED' : '48H SCHEDULED'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isEditingThisUtr) {
+                                  setEditingUtrOrderId(null);
+                                } else {
+                                  setEditingUtrOrderId(selectedOrder.orderId);
+                                  setUtrForm({
+                                    utr: rem.utr || '',
+                                    remittanceNumber: rem.remittanceNumber || '',
+                                    remittanceDate: new Date().toISOString().slice(0, 10),
+                                    remittedAmount: String(codAmt || ''),
+                                  });
+                                }
+                              }}
+                              className="text-[10.5px] font-medium text-[#111111] underline hover:opacity-75 cursor-pointer"
+                            >
+                              {isEditingThisUtr ? 'Cancel' : (rem.isRemitted ? 'Edit UTR' : 'Record UTR')}
+                            </button>
+                          </div>
                         </div>
 
                         <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1">
                           <div>
                             <span className="text-neutral-500 font-normal block">{rem.label}</span>
                             <span className="font-medium text-[#111111] mt-0.5 block">{rem.value}</span>
+                            {rem.remittanceNumber && (
+                              <span className="text-[10.5px] text-neutral-500 font-normal mt-0.5 block">Batch: {rem.remittanceNumber}</span>
+                            )}
                             {rem.dateText && (
-                              <span className="text-[10.5px] text-neutral-500 font-normal mt-0.5 block">Paid: {rem.dateText}</span>
+                              <span className="text-[10.5px] text-neutral-500 font-normal mt-0.5 block">Processed: {rem.dateText}</span>
                             )}
                           </div>
                           <div className="text-right">
@@ -3884,6 +4225,39 @@ function OrdersContent() {
                             )}
                           </div>
                         </div>
+
+                        {isEditingThisUtr && (
+                          <div className="pt-2 border-t border-neutral-200 grid grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              placeholder="Bank Transaction ID (UTR)*"
+                              value={utrForm.utr}
+                              onChange={(e) => setUtrForm((p) => ({ ...p, utr: e.target.value }))}
+                              className="col-span-2 px-2.5 py-1.5 rounded bg-white border border-neutral-300 text-[11.5px] outline-none focus:border-[#111111]"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Remittance # (optional)"
+                              value={utrForm.remittanceNumber}
+                              onChange={(e) => setUtrForm((p) => ({ ...p, remittanceNumber: e.target.value }))}
+                              className="px-2.5 py-1.5 rounded bg-white border border-neutral-300 text-[11.5px] outline-none focus:border-[#111111]"
+                            />
+                            <input
+                              type="date"
+                              value={utrForm.remittanceDate}
+                              onChange={(e) => setUtrForm((p) => ({ ...p, remittanceDate: e.target.value }))}
+                              className="px-2.5 py-1.5 rounded bg-white border border-neutral-300 text-[11.5px] outline-none focus:border-[#111111]"
+                            />
+                            <button
+                              type="button"
+                              disabled={savingUtr}
+                              onClick={() => handleSaveManualUtr(selectedOrder.orderId, codAmt)}
+                              className="col-span-2 py-1.5 rounded bg-[#111111] hover:bg-black text-white text-[11.5px] font-medium cursor-pointer disabled:opacity-50"
+                            >
+                              {savingUtr ? 'Saving...' : 'Save Remittance UTR'}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     );
                   })()}
@@ -4294,36 +4668,87 @@ function OrdersContent() {
                       </div>
                     )}
 
-                    {/* Live Courier Scan History */}
-                    {activities.length > 0 && (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px]   tracking-wider text-neutral-500 font-medium">
-                            Live Delhivery Scans
-                          </span>
-                          {edd && (
-                            <span className="text-[11px] font-medium text-[#111111]">
-                              ETA: {formatScheduleDateLabel(edd)}
+                    {/* Complete Delivery History & All Live Delhivery Scans */}
+                    {(activities.length > 0 || waybill) && (() => {
+                      const timelineSteps = buildDeliveryTimeline(selectedOrder, activities, stage);
+                      const totalScanCount = timelineSteps.reduce((sum, st) => sum + st.scans.length, 0);
+                      return (
+                        <div className="space-y-2.5 pt-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] tracking-wider text-neutral-500 font-medium">
+                              Live Delhivery Scans ({totalScanCount})
                             </span>
-                          )}
+                            {edd && (
+                              <span className="text-[11px] font-medium text-[#111111]">
+                                ETA: {formatScheduleDateLabel(edd)}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="max-h-[420px] overflow-y-auto pr-1 pt-0.5">
+                            {timelineSteps.map((step, sIdx) => {
+                              const isLastStep = sIdx === timelineSteps.length - 1;
+                              const nextCompleted = !isLastStep && timelineSteps[sIdx + 1]?.completed;
+                              return (
+                                <div key={step.key} className="relative pl-6 pb-3.5 last:pb-0">
+                                  {!isLastStep && (
+                                    <span
+                                      className={`absolute left-[7px] top-4 bottom-0 w-[1.5px] ${
+                                        step.completed && nextCompleted ? 'bg-[#0B7D3E]' : 'bg-neutral-200'
+                                      }`}
+                                    />
+                                  )}
+                                  <span
+                                    className={`absolute left-0 top-0.5 w-4 h-4 rounded-full flex items-center justify-center ${
+                                      step.completed ? 'bg-[#0B7D3E]/15' : 'bg-neutral-100'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`w-2.5 h-2.5 rounded-full ${
+                                        step.completed ? 'bg-[#0B7D3E]' : 'bg-neutral-300'
+                                      }`}
+                                    />
+                                  </span>
+
+                                  <div>
+                                    <p className={`text-[13px] font-medium leading-tight ${step.completed ? 'text-[#111111]' : 'text-neutral-400'}`}>
+                                      {step.label}
+                                    </p>
+                                    {step.timestamp && (
+                                      <p className="text-[11px] text-neutral-500 mt-0.5">
+                                        {formatScanTimestamp(step.timestamp, { withYear: true })}
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  {step.scans.length > 0 && (
+                                    <div className="mt-2 space-y-2 border-l border-neutral-200/80 pl-3 ml-0.5">
+                                      {step.scans.map((act, idx) => {
+                                        const text = String(act?.activity || '').trim();
+                                        const loc = String(act?.location || '').trim();
+                                        const fullLine = loc && !text.toLowerCase().includes(loc.toLowerCase())
+                                          ? `${text} at ${loc}`
+                                          : text;
+                                        return (
+                                          <div key={`${step.key}-${idx}-${act.date || idx}`} className="text-[11.5px] leading-snug">
+                                            <p className="text-[10.5px] text-neutral-400 font-medium">
+                                              {formatScanTimestamp(act.date)}
+                                            </p>
+                                            <p className="text-neutral-700 mt-0.5">
+                                              {fullLine}
+                                            </p>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
-                        <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                          {activities.slice(0, 8).map((act, idx) => (
-                            <div key={idx} className="flex items-start gap-2 text-[11.5px]">
-                              <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${idx === 0 ? 'bg-[#0B7D3E]' : 'bg-neutral-300'}`} />
-                              <div className="min-w-0">
-                                <p className={`${idx === 0 ? 'font-medium text-[#111111]' : 'text-neutral-700'}`}>
-                                  {act.activity}
-                                </p>
-                                <p className="text-[10.5px] text-neutral-500">
-                                  {act.location || 'Hub'} • {act.date || ''}
-                                </p>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     <div className="flex items-center gap-2 pt-1">
                       {waybill ? (
@@ -4432,6 +4857,217 @@ function OrdersContent() {
                   </>
                 )}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* COD Payouts & Delhivery Remittance Modal */}
+      {showCodPayoutsModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setShowCodPayoutsModal(false)}
+        >
+          <div
+            className="bg-white w-full max-w-3xl max-h-[88vh] rounded-2xl border border-neutral-200 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[16px] sm:text-[18px] font-bold text-[#111111]">
+                  Delhivery COD Payouts &amp; Remittance
+                </h2>
+                <p className="text-[12px] text-neutral-500 mt-0.5">
+                  Transferred within 48 hours of delivery when Delhivery wallet balance is positive
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCodPayoutsModal(false)}
+                className="w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4 text-[#111111]" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4">
+              {/* Summary Strip */}
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="p-3 rounded-xl border border-neutral-200 bg-neutral-50/70">
+                  <span className="text-[11px] text-neutral-500 block">Pending Payout (48h)</span>
+                  <span className="text-[18px] font-bold text-[#111111]">
+                    ₹{codPayoutStats.pendingAmount.toLocaleString('en-IN')}
+                  </span>
+                  <span className="text-[11px] text-neutral-500 block">{codPayoutStats.pendingCount} delivered COD</span>
+                </div>
+                <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/50">
+                  <span className="text-[11px] text-emerald-700 block">Settled (UTR Recorded)</span>
+                  <span className="text-[18px] font-bold text-emerald-900">
+                    ₹{codPayoutStats.remittedAmount.toLocaleString('en-IN')}
+                  </span>
+                  <span className="text-[11px] text-emerald-700 block">{codPayoutStats.remittedCount} settled</span>
+                </div>
+                <div className="p-3 rounded-xl border border-neutral-200 bg-white">
+                  <span className="text-[11px] text-neutral-500 block">COD In Transit</span>
+                  <span className="text-[18px] font-bold text-[#111111]">
+                    ₹{codPayoutStats.inTransitCodAmount.toLocaleString('en-IN')}
+                  </span>
+                  <span className="text-[11px] text-neutral-500 block">{codPayoutStats.inTransitCodCount} active COD</span>
+                </div>
+              </div>
+
+              {/* CSV Import Bar */}
+              <div className="p-3.5 rounded-xl border border-dashed border-neutral-300 bg-neutral-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-[12px] text-neutral-600 leading-snug">
+                  <strong className="text-[#111111]">Import Delhivery Remittance CSV:</strong> Download the AWB settlement CSV from{' '}
+                  <span className="font-medium text-[#111111]">Delhivery One → Finances → Remittance</span> to stamp UTRs automatically.
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    ref={codCsvInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="hidden"
+                    onChange={handleUploadRemittanceCsv}
+                  />
+                  <button
+                    type="button"
+                    disabled={codUploadLoading}
+                    onClick={() => codCsvInputRef.current?.click()}
+                    className="px-3.5 py-2 rounded-lg bg-[#111111] hover:bg-black text-white text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{codUploadLoading ? 'Importing...' : 'Upload Remittance CSV'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Delivered COD Ledger Table */}
+              {codPayoutStats.deliveredCod.length === 0 ? (
+                <div className="text-center py-8 text-[13px] text-neutral-500">
+                  No delivered COD orders yet. Once a COD shipment reaches Delivered, its 48-hour payout window appears here.
+                </div>
+              ) : (
+                <div className="border border-neutral-200 rounded-xl overflow-hidden">
+                  <div className="grid grid-cols-12 gap-2 px-3.5 py-2 bg-neutral-100 text-[11px] font-medium text-neutral-600 border-b border-neutral-200">
+                    <div className="col-span-3">Order &amp; AWB</div>
+                    <div className="col-span-3">Delivered &amp; Due (48h)</div>
+                    <div className="col-span-2 text-right">COD Amount</div>
+                    <div className="col-span-4 text-right">Remittance / UTR</div>
+                  </div>
+                  <div className="divide-y divide-neutral-200 max-h-[340px] overflow-y-auto">
+                    {codPayoutStats.deliveredCod.map(({ ord, rem, codAmt }) => {
+                      const wbn = getOrderWaybill(ord);
+                      const isEditing = editingUtrOrderId === ord.orderId;
+                      return (
+                        <div key={`cod-row-${ord.orderId}`} className="px-3.5 py-2.5 text-[12px] bg-white space-y-2">
+                          <div className="grid grid-cols-12 gap-2 items-center">
+                            <div className="col-span-3 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowCodPayoutsModal(false);
+                                  setSelectedOrder(ord);
+                                }}
+                                className="font-semibold text-[#111111] hover:underline cursor-pointer block truncate"
+                              >
+                                #{ord.orderId}
+                              </button>
+                              <span className="text-[11px] text-neutral-500 block truncate">
+                                {ord.customer?.name || 'Customer'}{wbn ? ` · ${wbn}` : ''}
+                              </span>
+                            </div>
+                            <div className="col-span-3 text-[11px] text-neutral-600">
+                              <div>
+                                Del: {rem.deliveredDate ? rem.deliveredDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—'}
+                              </div>
+                              <div className="text-[#111111] font-medium">
+                                {rem.isRemitted ? `Paid ${rem.dateText || ''}` : rem.value}
+                              </div>
+                            </div>
+                            <div className="col-span-2 text-right font-semibold text-[#111111]">
+                              ₹{Number(codAmt).toLocaleString('en-IN')}
+                            </div>
+                            <div className="col-span-4 text-right">
+                              {rem.isRemitted ? (
+                                <div className="inline-flex items-center gap-1.5 justify-end">
+                                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10.5px] font-medium">
+                                    UTR: {rem.utr}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingUtrOrderId(isEditing ? null : ord.orderId);
+                                      setUtrForm({
+                                        utr: rem.utr || '',
+                                        remittanceNumber: rem.remittanceNumber || '',
+                                        remittanceDate: new Date().toISOString().slice(0, 10),
+                                        remittedAmount: String(codAmt || ''),
+                                      });
+                                    }}
+                                    className="text-[11px] text-neutral-500 underline cursor-pointer"
+                                  >
+                                    Edit
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingUtrOrderId(isEditing ? null : ord.orderId);
+                                    setUtrForm({
+                                      utr: '',
+                                      remittanceNumber: '',
+                                      remittanceDate: new Date().toISOString().slice(0, 10),
+                                      remittedAmount: String(codAmt || ''),
+                                    });
+                                  }}
+                                  className="px-2.5 py-1 rounded-md border border-neutral-300 hover:border-[#111111] text-[11px] font-medium text-[#111111] cursor-pointer"
+                                >
+                                  {isEditing ? 'Cancel' : 'Record UTR'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isEditing && (
+                            <div className="pt-2 border-t border-neutral-100 flex flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                placeholder="Bank Transaction ID (UTR)*"
+                                value={utrForm.utr}
+                                onChange={(e) => setUtrForm((p) => ({ ...p, utr: e.target.value }))}
+                                className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded border border-neutral-300 text-[11.5px] outline-none focus:border-[#111111]"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Remittance # (opt.)"
+                                value={utrForm.remittanceNumber}
+                                onChange={(e) => setUtrForm((p) => ({ ...p, remittanceNumber: e.target.value }))}
+                                className="w-36 px-2.5 py-1.5 rounded border border-neutral-300 text-[11.5px] outline-none focus:border-[#111111]"
+                              />
+                              <input
+                                type="date"
+                                value={utrForm.remittanceDate}
+                                onChange={(e) => setUtrForm((p) => ({ ...p, remittanceDate: e.target.value }))}
+                                className="px-2.5 py-1.5 rounded border border-neutral-300 text-[11.5px] outline-none focus:border-[#111111]"
+                              />
+                              <button
+                                type="button"
+                                disabled={savingUtr}
+                                onClick={() => handleSaveManualUtr(ord.orderId, codAmt)}
+                                className="px-3 py-1.5 rounded bg-[#111111] hover:bg-black text-white text-[11.5px] font-medium cursor-pointer disabled:opacity-50"
+                              >
+                                {savingUtr ? 'Saving...' : 'Save'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
