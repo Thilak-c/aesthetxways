@@ -165,6 +165,9 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
   });
   const [quantity, setQuantity] = useState(1);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const [heroSettled, setHeroSettled] = useState(false);
+  const heroImgRef = useRef(null);
+  const heroSettleTimerRef = useRef(null);
   const [cartCount, setCartCount] = useState(0);
   const [isFavourite, setIsFavourite] = useState(false);
   const [wishlistMap, setWishlistMap] = useState({});
@@ -349,6 +352,24 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
   }, [deliveryPincode]);
 
   const deliveryDateFormatted = liveDeliveryDate;
+
+  const triggerHeroSettle = () => {
+    if (heroSettleTimerRef.current) clearTimeout(heroSettleTimerRef.current);
+    heroSettleTimerRef.current = setTimeout(() => {
+      setHeroSettled(true);
+    }, 60);
+  };
+
+  useEffect(() => {
+    const img = heroImgRef.current;
+    const delay = img && img.complete && img.naturalWidth > 0 ? 60 : 500;
+    heroSettleTimerRef.current = setTimeout(() => {
+      setHeroSettled(true);
+    }, delay);
+    return () => {
+      if (heroSettleTimerRef.current) clearTimeout(heroSettleTimerRef.current);
+    };
+  }, [id, product?.itemId]);
 
   // Sync cart count
   useEffect(() => {
@@ -697,12 +718,22 @@ export default function ProductClient({ id, initialProduct = null, initialCatalo
 
             {/* Product Hero Image Area */}
             <div className="w-full rounded-xl flex items-center justify-center p-2 lg:p-6 min-h-[340px] sm:min-h-[440px] lg:min-h-[540px] relative overflow-hidden group">
-              <FallbackImage
-                src={activeImage}
-                alt={product.name}
-                className="w-full h-auto max-h-[380px] lg:max-h-[520px] object-contain transition-transform duration-500 group-hover:scale-105"
-                logoSize="w-8 h-8"
-              />
+              <div
+                key={`hero-settle-${product.itemId}`}
+                className={`w-full flex items-center justify-center transition-transform duration-[900ms] ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform ${
+                  heroSettled ? 'scale-100' : 'scale-[1.12]'
+                }`}
+              >
+                <FallbackImage
+                  ref={heroImgRef}
+                  src={activeImage}
+                  alt={product.name}
+                  onLoad={triggerHeroSettle}
+                  onError={triggerHeroSettle}
+                  className="w-full h-auto max-h-[380px] lg:max-h-[520px] object-contain transition-transform duration-500 group-hover:scale-105"
+                  logoSize="w-8 h-8"
+                />
+              </div>
 
               {/* Arrows */}
               {productImages.length > 1 && (

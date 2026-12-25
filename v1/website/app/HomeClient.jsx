@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { ShoppingBag, Search, ClipboardList, ChevronLeft, ChevronRight, ChevronDown, X, Plus } from 'lucide-react';
 import { gsap } from 'gsap';
 import { getCachedVideo, getCachedImage } from '@/lib/mediaCache';
 import { isProductStockOut } from '@/lib/productStatus';
+import { HOME_SCROLL_Y_KEY, HOME_SCROLL_PENDING_KEY } from '@/components/PageTransition';
 import FallbackImage from '@/components/FallbackImage';
 import Footer from '@/components/Footer';
 import GlitchPrice from '@/components/GlitchPrice';
@@ -296,6 +297,67 @@ export default function HomeClient({ initialProducts = [], initialBanners = [] }
       document.title = "Aesthetx Ways | Home Page";
     }
   }, []);
+
+  // Restore saved Home scroll position once product sections have mounted
+  useLayoutEffect(() => {
+    if (loading || allProducts.length === 0) return;
+
+    let shouldRestore = false;
+    let savedY = 0;
+    try {
+      shouldRestore = sessionStorage.getItem(HOME_SCROLL_PENDING_KEY) === '1';
+      savedY = Number(sessionStorage.getItem(HOME_SCROLL_Y_KEY) || 0);
+    } catch {}
+
+    if (!shouldRestore || !(savedY > 0)) return;
+
+    let cancelled = false;
+    const stopRestore = () => {
+      cancelled = true;
+      try {
+        sessionStorage.removeItem(HOME_SCROLL_PENDING_KEY);
+      } catch {}
+    };
+
+    window.addEventListener('wheel', stopRestore, { passive: true, once: true });
+    window.addEventListener('touchstart', stopRestore, { passive: true, once: true });
+
+    const applyScroll = () => {
+      if (cancelled) return;
+      if (Math.abs(window.scrollY - savedY) > 2) {
+        window.scrollTo({ top: savedY, behavior: 'instant' });
+      }
+    };
+
+    applyScroll();
+    const raf1 = requestAnimationFrame(applyScroll);
+    const raf2 = requestAnimationFrame(() => requestAnimationFrame(applyScroll));
+    const timers = [50, 150, 300, 600, 900].map((ms) => setTimeout(applyScroll, ms));
+
+    const observer = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => applyScroll())
+      : null;
+    if (observer && document.body) {
+      observer.observe(document.body);
+    }
+
+    const doneTimer = setTimeout(() => {
+      observer?.disconnect();
+      try {
+        sessionStorage.removeItem(HOME_SCROLL_PENDING_KEY);
+      } catch {}
+    }, 1000);
+
+    return () => {
+      window.removeEventListener('wheel', stopRestore);
+      window.removeEventListener('touchstart', stopRestore);
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      timers.forEach(clearTimeout);
+      clearTimeout(doneTimer);
+      observer?.disconnect();
+    };
+  }, [loading, allProducts.length]);
 
   const initialFetchSkippedRef = useRef(initialProducts.length > 0);
 

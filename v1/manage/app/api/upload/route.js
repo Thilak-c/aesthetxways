@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import { existsSync } from "fs";
 import path from "path";
+import sharp from "sharp";
 
 export const dynamic = "force-dynamic";
 
@@ -44,20 +45,38 @@ export async function POST(request) {
         continue;
       }
 
-      const ext = path.extname(file.name || ".png").toLowerCase() || ".png";
-      const filename = `product_${Date.now()}_${i}${ext}`;
-      const filePath = path.join(uploadsDir, filename);
+      const origExt = path.extname(file.name || ".png").toLowerCase() || ".png";
+      const isConvertibleRaster =
+        ["image/jpeg", "image/png", "image/webp", "image/avif"].includes(file.type) ||
+        /\.(png|jpe?g|webp|avif)$/i.test(origExt);
 
       const bytes = await file.arrayBuffer();
-      const buffer = Buffer.from(bytes);
-      await writeFile(filePath, buffer);
+      let outputBuffer = Buffer.from(bytes);
+      let finalExt = origExt;
+
+      if (isConvertibleRaster) {
+        try {
+          outputBuffer = await sharp(outputBuffer)
+            .rotate()
+            .resize({ width: 1200, height: 1500, fit: "inside", withoutEnlargement: true })
+            .webp({ quality: 86, effort: 4 })
+            .toBuffer();
+          finalExt = ".webp";
+        } catch (convErr) {
+          console.warn("WebP optimization skipped, keeping original:", convErr?.message || convErr);
+        }
+      }
+
+      const filename = `product_${Date.now()}_${i}${finalExt}`;
+      const filePath = path.join(uploadsDir, filename);
+      await writeFile(filePath, outputBuffer);
 
       const url = `${baseUrl}/api/uploads/${filename}`;
       results.push({
         url,
         filename,
         originalName: file.name,
-        size: buffer.length,
+        size: outputBuffer.length,
       });
     }
 

@@ -5,6 +5,7 @@ import SplashWrapper from "@/components/SplashWrapper";
 import Header from "@/components/Header";
 import BottomNav from "@/components/BottomNav";
 import SiteStatusGate from "@/components/SiteStatusGate";
+import PageTransition from "@/components/PageTransition";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -118,7 +119,9 @@ export default function RootLayout({ children }) {
             <SiteStatusGate>
               <SplashWrapper>
                 <Header />
-                {children}
+                <PageTransition>
+                  {children}
+                </PageTransition>
                 <BottomNav />
               </SplashWrapper>
             </SiteStatusGate>

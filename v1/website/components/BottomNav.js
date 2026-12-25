@@ -75,7 +75,13 @@ export default function BottomNav() {
 
       const tl = gsap.timeline({
         onComplete: () => {
-          router.push(targetPath);
+          let keepScroll = false;
+          if (targetPath === '/') {
+            try {
+              keepScroll = sessionStorage.getItem('aw_home_scroll_restore') === '1';
+            } catch {}
+          }
+          router.push(targetPath, keepScroll ? { scroll: false } : undefined);
         }
       });
 
