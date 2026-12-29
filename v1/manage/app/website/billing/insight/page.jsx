@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Receipt,
@@ -33,6 +34,8 @@ import ThermalBillModal, {
   triggerDirectPdfPrint,
   triggerDirectPdfDownload,
 } from "@/components/billing/ThermalBillModal";
+import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
+import { GlassActionButton } from "@/components/liquid-glass/glass-action-button";
 
 const TIMEFRAMES = [
   { id: "7d", label: "7 Days" },
@@ -73,6 +76,7 @@ function formatAxisCurrency(val) {
 }
 
 export default function BillingInsightPage() {
+  const router = useRouter();
   const [range, setRange] = useState("7d");
   const [selectedBranch, setSelectedBranch] = useState("all");
   const [data, setData] = useState(null);
@@ -394,15 +398,21 @@ export default function BillingInsightPage() {
 
 
 
-          {/* Launch POS Counter Button */}
-          <Link
-            href="/website/billing/desk"
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#111111] hover:bg-black text-white text-xs font-bold tracking-wide transition-all shadow-md hover:shadow-lg active:scale-95 group"
+          {/* Launch POS Counter Button (Liquid GlassActionButton) */}
+          <GlassActionButton
+            material="tinted"
+            size="sm"
+            className="bg-[#111111] text-white"
+            icon={<Plus className="w-4 h-4" />}
+            pendingLabel="Opening"
+            successLabel="Desk"
+            onAction={() => {
+              router.push("/website/billing/desk");
+              return new Promise((resolve) => setTimeout(resolve, 250));
+            }}
           >
-            <Plus className="w-4 h-4 text-white group-hover:rotate-90 transition-transform duration-200" />
-            <span>New Bill</span>
-
-          </Link>
+            New Bill
+          </GlassActionButton>
         </div>
       </div>
 
@@ -410,52 +420,36 @@ export default function BillingInsightPage() {
       {/* FILTER CONTROLS: Timeframe Selector & Branch Switcher      */}
       {/* ========================================================= */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 p-2 rounded-2xl">
-        {/* Timeframe Pills */}
-        <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
-          {TIMEFRAMES.map((tf) => {
-            const isActive = range === tf.id;
-            return (
-              <button
-                key={tf.id}
-                onClick={() => setRange(tf.id)}
-                className={`relative px-3.5 py-1.5 rounded-xl text-xs font-semibold tracking-wide whitespace-nowrap transition-all cursor-pointer ${isActive
-                  ? "bg-[#111111] text-white shadow-xs"
-                  : "text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100"
-                  }`}
-              >
-                {tf.label}
-              </button>
-            );
-          })}
+        {/* Timeframe Pills (Liquid GlassTabs) */}
+        <div className="overflow-x-auto pb-1 sm:pb-0 scrollbar-none max-w-full">
+          <GlassTabs
+            aria-label="Timeframe Selector"
+            size="md"
+            className="ring-1 ring-black/10 ring-inset shadow-2xs"
+            value={range}
+            onValueChange={setRange}
+            options={TIMEFRAMES.map((tf) => ({ value: tf.id, label: tf.label }))}
+          />
         </div>
 
-        {/* Branch Selector */}
+        {/* Branch Selector (Liquid GlassTabs) */}
         <div className="flex items-center gap-1.5 pl-2 sm:border-l sm:border-neutral-200">
           <Store className="w-3.5 h-3.5 text-neutral-400" />
           <span className="text-[11px] text-neutral-400 uppercase tracking-wider">Store:</span>
-          <div className="flex items-center p-0.5 rounded-lg bg-neutral-100 border border-neutral-200/70">
-            <button
-              onClick={() => setSelectedBranch("all")}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold tracking-wider uppercase transition-all cursor-pointer ${selectedBranch === "all"
-                ? "bg-white text-black shadow-2xs"
-                : "text-neutral-500 hover:text-black"
-                }`}
-            >
-              All
-            </button>
-            {availableBranches.map((b) => (
-              <button
-                key={b}
-                onClick={() => setSelectedBranch(b)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold tracking-wider uppercase transition-all cursor-pointer ${selectedBranch === b
-                  ? "bg-white text-black shadow-2xs"
-                  : "text-neutral-500 hover:text-black"
-                  }`}
-              >
-                {b}
-              </button>
-            ))}
-          </div>
+          <GlassTabs
+            aria-label="Store Filter"
+            size="sm"
+            className="ring-1 ring-black/10 ring-inset shadow-2xs"
+            value={selectedBranch}
+            onValueChange={setSelectedBranch}
+            options={[
+              { value: "all", label: "ALL" },
+              ...availableBranches.map((b) => ({
+                value: b,
+                label: String(b).toUpperCase(),
+              })),
+            ]}
+          />
         </div>
       </div>
 

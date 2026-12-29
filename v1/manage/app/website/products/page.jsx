@@ -2,6 +2,29 @@
 
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { Switch as LiquidSwitch } from '@/components/liquid-glass/controls/Switch';
+import { Checkbox as LiquidCheckbox } from '@/components/liquid-glass/controls/Checkbox';
+import { GlassSearch } from '@/components/liquid-glass/glass-search';
+import { GlassButton } from '@/components/liquid-glass/glass-button';
+import { GlassActionButton } from '@/components/liquid-glass/glass-action-button';
+import { GlassTabs } from '@/components/liquid-glass/glass-tabs';
+import {
+  GlassDropdownMenu,
+  GlassDropdownMenuTrigger,
+  GlassDropdownMenuContent,
+  GlassDropdownMenuItem,
+} from '@/components/liquid-glass/glass-dropdown-menu';
+import { GlassInput } from '@/components/liquid-glass/glass-input';
+import { GlassSurfaceProvider } from '@/components/liquid-glass/glass-surface';
+import {
+  GlassDialog,
+  GlassDialogTrigger,
+  GlassDialogContent,
+  GlassDialogTitle,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogClose,
+} from '@/components/liquid-glass/glass-dialog';
 import {
   Plus,
   Search,
@@ -150,6 +173,8 @@ const INITIAL_EMPTY_FORM = {
   featured: false,
 };
 
+const INPUT_NO_SHADOW_OPTICS = { shadow: 0, shadowSoftness: 0, shadowOffset: 0 };
+
 // --- SIGNATURE LOGIN-MODAL FLOATING FORM SYSTEM ---
 function FloatingInput({
   label,
@@ -158,6 +183,7 @@ function FloatingInput({
   onKeyDown,
   onFocus,
   onClick,
+  placeholder,
   type = 'text',
   required = false,
   min,
@@ -172,18 +198,13 @@ function FloatingInput({
   compact = false,
   autoSelectOnFocus = false,
 }) {
-  const [isFocused, setIsFocused] = useState(false);
-  const inputRef = useRef(null);
-
-  const hasValue = value !== '' && value !== null && value !== undefined;
-  const isFloating = isFocused || hasValue;
+  const stringValue = value === undefined || value === null ? '' : String(value);
 
   const handleFocus = (e) => {
-    setIsFocused(true);
     if (autoSelectOnFocus || type === 'number') {
       try {
         e.target.select();
-      } catch (err) { }
+      } catch (err) {}
     }
     if (onFocus) onFocus(e);
   };
@@ -192,63 +213,49 @@ function FloatingInput({
     if (autoSelectOnFocus || type === 'number') {
       try {
         e.target.select();
-      } catch (err) { }
+      } catch (err) {}
     }
     if (onClick) onClick(e);
   };
 
   return (
     <div className={`w-full ${className}`}>
-      <div
-        onClick={() => !disabled && inputRef.current?.focus()}
-        className={`relative w-full ${compact ? 'h-[44px] px-3 rounded-[6px]' : 'h-[52px] sm:h-[54px] px-4 rounded-[8px]'
-          } border transition-colors cursor-text bg-white flex items-center ${isFocused ? 'border-[#111111]' : 'border-[#8d8d8d]'
-          } ${disabled ? 'bg-neutral-50/70 cursor-not-allowed opacity-75' : ''}`}
-      >
-        <span
-          className={`absolute transition-all duration-200 ease-out pointer-events-none select-none truncate max-w-[calc(100%-14px)] ${isFloating
-            ? `-top-2 left-2.5 px-1 bg-white leading-none z-10 ${compact ? 'text-[10.5px] text-[#111111] font-medium' : 'text-[12px] text-[#111111] font-normal'
-            }`
-            : `top-1/2 -translate-y-1/2 left-3 ${compact ? 'text-[12.5px] text-[#707072]' : 'text-[14px] sm:text-[15px] text-[#707072]'
-            }`
-            }`}
-          style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
-        >
-          {label}
-          {required ? '*' : ''}
-        </span>
-
-        <div className="flex items-center w-full min-w-0">
-          {prefix && isFloating && (
-            <span
-              className={`${compact ? 'text-[13px]' : 'text-[14px] sm:text-[15px]'
-                } text-[#111111] font-normal select-none pr-1 shrink-0`}
-              style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
-            >
-              {prefix}
-            </span>
-          )}
-          <input
-            ref={inputRef}
-            type={type}
-            disabled={disabled}
-            required={required}
-            min={min}
-            max={max}
-            step={step}
-            maxLength={maxLength}
-            value={value ?? ''}
-            onChange={onChange}
-            onKeyDown={onKeyDown}
-            onFocus={handleFocus}
-            onClick={handleClick}
-            onBlur={() => setIsFocused(false)}
-            className={`w-full bg-transparent ${compact ? 'text-[13px]' : 'text-[14px] sm:text-[15px]'
-              } text-[#111111] font-normal outline-none p-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+      {label && (
+        <div className="mb-1.5 px-1">
+          <span
+            className={`${compact ? 'text-[11px]' : 'text-[12px]'} font-medium text-[#707072]`}
             style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
-          />
+          >
+            {label}
+            {required ? '*' : ''}
+          </span>
         </div>
-      </div>
+      )}
+
+      <GlassInput
+        type={type}
+        size={compact ? 'md' : 'lg'}
+        disabled={disabled}
+        required={required}
+        min={min}
+        max={max}
+        step={step}
+        maxLength={maxLength}
+        clearable={!compact && !disabled}
+        start={prefix || undefined}
+        placeholder={placeholder || label || ''}
+        value={stringValue}
+        onValueChange={(next) => {
+          onChange?.({ target: { value: next } });
+        }}
+        onKeyDown={onKeyDown}
+        onFocus={handleFocus}
+        onClick={handleClick}
+        optics={INPUT_NO_SHADOW_OPTICS}
+        className="!w-full !shadow-none"
+        inputClassName={`${fontMono ? 'font-mono' : ''} [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+      />
+
       {helper && (
         <p
           className="text-[11.5px] text-[#707072] mt-1 px-1"
@@ -261,6 +268,50 @@ function FloatingInput({
   );
 }
 
+function LiquidDropdownMenu({
+  value,
+  options,
+  onValueChange,
+  placeholder = 'Select',
+  ariaLabel,
+  align = 'start',
+  triggerClassName = '',
+  contentClassName = '',
+}) {
+  const selected = options.find((o) => o.value === value);
+  const displayLabel = selected ? String(selected.label) : placeholder;
+
+  return (
+    <GlassDropdownMenu over="edge" tempo="quick">
+      <GlassDropdownMenuTrigger
+        aria-label={ariaLabel}
+        className={`h-12 px-5 text-[13.5px] font-medium [&>span]:w-full [&>span]:justify-between [&>span]:min-w-0 ${triggerClassName}`}
+      >
+        {displayLabel}
+        <ChevronDown className="size-4 shrink-0 opacity-60" />
+      </GlassDropdownMenuTrigger>
+      <GlassDropdownMenuContent
+        align={align}
+        className={`min-w-[var(--anchor-width,12rem)] [&>[data-glass-list]]:max-h-72 [&>[data-glass-list]]:overflow-y-auto [&>[data-glass-list]]:rounded-[18px] z-[200] ${contentClassName}`}
+      >
+        {options.map((opt) => {
+          const isSelected = opt.value === value;
+          return (
+            <GlassDropdownMenuItem
+              key={opt.value}
+              onSelect={() => onValueChange?.(opt.value)}
+              className={`justify-between gap-3 ${isSelected ? 'font-semibold' : ''}`}
+            >
+              <span className="truncate">{opt.label}</span>
+              {isSelected && <Check className="size-4 shrink-0" />}
+            </GlassDropdownMenuItem>
+          );
+        })}
+      </GlassDropdownMenuContent>
+    </GlassDropdownMenu>
+  );
+}
+
 function FloatingSelect({
   label,
   value,
@@ -270,30 +321,15 @@ function FloatingSelect({
   helper,
   className = '',
   onAddOption,
-  onRemoveOption,
   addLabel,
   onAddCustom,
   addCustomLabel,
 }) {
-  const [isOpen, setIsOpen] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [customInput, setCustomInput] = useState('');
-  const containerRef = useRef(null);
 
   const addFn = onAddOption || onAddCustom;
   const actionText = addLabel || addCustomLabel || `Add ${label}`;
-
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
-        setIsOpen(false);
-        setIsAdding(false);
-        setCustomInput('');
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   const handleSaveCustom = (e) => {
     e.stopPropagation();
@@ -306,148 +342,92 @@ function FloatingSelect({
     }
     setCustomInput('');
     setIsAdding(false);
-    setIsOpen(false);
   };
 
-  const isFloating = isOpen || Boolean(value);
+  const selectOptions = useMemo(() => {
+    const base = options.map((opt) => {
+      const optVal = typeof opt === 'string' ? opt : opt.label;
+      return { value: optVal, label: optVal };
+    });
+    if (value && !base.some((o) => o.value === value)) {
+      base.unshift({ value, label: value });
+    }
+    return base;
+  }, [options, value]);
 
   return (
-    <div ref={containerRef} className={`relative w-full ${className}`}>
-      <div
-        onClick={() => setIsOpen((prev) => !prev)}
-        className={`relative w-full h-[52px] sm:h-[54px] px-4 rounded-[8px] border transition-colors cursor-pointer bg-white flex items-center justify-between ${isOpen ? 'border-[#111111]' : 'border-[#8d8d8d]'
-          }`}
-      >
+    <div className={`w-full ${className}`}>
+      <div className="flex items-center justify-between mb-1.5 px-1">
         <span
-          className={`absolute transition-all duration-200 ease-out pointer-events-none select-none ${isFloating
-            ? '-top-2.5 left-3 px-1.5 bg-white text-[12px] text-[#111111] font-normal leading-none z-10'
-            : 'top-1/2 -translate-y-1/2 left-4 text-[14px] sm:text-[15px] text-[#707072]'
-            }`}
+          className="text-[12px] font-medium text-[#707072]"
           style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
         >
           {label}
           {required ? '*' : ''}
         </span>
-
-        <span
-          className={`text-[14px] sm:text-[15px] text-[#111111] font-normal truncate mr-2 ${value ? 'opacity-100' : 'opacity-0'
-            }`}
-          style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
-        >
-          {value || 'Select'}
-        </span>
-
-        <svg
-          className={`w-3.5 h-3.5 text-[#111111] transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-180' : ''
-            }`}
-          viewBox="0 0 24 24"
-          fill="currentColor"
-        >
-          <path d="M7 10l5 5 5-5z" />
-        </svg>
+        {addFn && (
+          <GlassDialog
+            open={isAdding}
+            onOpenChange={(next) => {
+              setIsAdding(next);
+              if (!next) setCustomInput('');
+            }}
+          >
+            <GlassDialogTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-neutral-500 hover:text-[#111111] transition-colors cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>{actionText}</span>
+              </button>
+            </GlassDialogTrigger>
+            <GlassDialogContent className="z-[200]">
+              <GlassDialogTitle>{actionText}</GlassDialogTitle>
+              <GlassDialogDescription>
+                Add a new {label.toLowerCase()} option and select it for this product.
+              </GlassDialogDescription>
+              <GlassInput
+                size="lg"
+                value={customInput}
+                onValueChange={setCustomInput}
+                placeholder={`New ${label.toLowerCase()}...`}
+                autoFocus
+                optics={INPUT_NO_SHADOW_OPTICS}
+                className="!w-full !shadow-none"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleSaveCustom(e);
+                  }
+                }}
+              />
+              <GlassDialogFooter>
+                <GlassDialogClose>Cancel</GlassDialogClose>
+                <GlassDialogClose
+                  variant="solid"
+                  disabled={!customInput.trim()}
+                  onClick={handleSaveCustom}
+                >
+                  Add
+                </GlassDialogClose>
+              </GlassDialogFooter>
+            </GlassDialogContent>
+          </GlassDialog>
+        )}
       </div>
 
-      {isOpen && (
-        <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-[#e5e5e5] rounded-[10px] shadow-xl py-1 z-40 max-h-64 flex flex-col">
-          <div className="overflow-y-auto flex-1 max-h-48 py-0.5">
-            {options.map((opt) => {
-              const optVal = typeof opt === 'string' ? opt : opt.label;
-              const optKey = typeof opt === 'string' ? opt : opt.id || opt.label;
-              const isSelected = value === optVal || value === optKey;
-              return (
-                <div
-                  key={optKey}
-                  onClick={() => {
-                    onSelect(optVal);
-                    setIsOpen(false);
-                  }}
-                  className={`group w-full flex items-center justify-between px-4 py-2.5 text-[14px] sm:text-[15px] transition-colors cursor-pointer select-none ${isSelected
-                    ? '  text-[#111111] font-medium'
-                    : 'text-[#222222] hover:bg-[#fafafa]'
-                    }`}
-                  style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
-                >
-                  <span className="truncate flex-1 mr-2">{optVal}</span>
-
-                  {onRemoveOption && (
-                    <button
-                      type="button"
-                      title={`Remove "${optVal}"`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRemoveOption(optVal);
-                      }}
-                      className="opacity-0 group-hover:opacity-100 p-1 text-[#707072] hover:text-rose-600 hover:bg-rose-50 rounded transition-all cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {addFn && (
-            <div className="border-t border-[#e5e5e5] p-2 bg-[#fafafa] shrink-0 rounded-b-[10px]">
-              {isAdding ? (
-                <div
-                  className="flex items-center gap-1.5"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <input
-                    type="text"
-                    value={customInput}
-                    onChange={(e) => setCustomInput(e.target.value)}
-                    placeholder={`New ${label.toLowerCase()}...`}
-                    autoFocus
-                    className="flex-1 h-8 px-2.5 text-[13px] bg-white border border-[#111111] rounded-[6px] outline-none text-[#111111]"
-                    style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleSaveCustom(e);
-                      } else if (e.key === 'Escape') {
-                        setIsAdding(false);
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSaveCustom}
-                    disabled={!customInput.trim()}
-                    className="h-8 px-2.5 bg-[#111111] hover:bg-black text-white text-[12px] font-medium rounded-[6px] disabled:opacity-40 cursor-pointer"
-                  >
-                    Add
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsAdding(false);
-                      setCustomInput('');
-                    }}
-                    className="h-8 px-2 text-[#707072] hover:text-[#111111] text-[12px] cursor-pointer"
-                  >
-                    ✕
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsAdding(true);
-                  }}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 text-[13px] font-medium text-[#111111] hover:bg-[#f0f0f0] rounded-[6px] transition-colors cursor-pointer"
-                  style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  {actionText}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      <LiquidDropdownMenu
+        ariaLabel={label}
+        value={value || ''}
+        onValueChange={(next) => {
+          if (next !== null && next !== undefined) onSelect(next);
+        }}
+        placeholder={`Select ${label.toLowerCase()}`}
+        options={selectOptions}
+        triggerClassName="w-full !text-[14px]"
+      />
 
       {helper && (
         <p
@@ -524,25 +504,17 @@ function LoginStyleCheckbox({ checked, onChange, title, subtitle }) {
       onClick={onChange}
       className="flex items-start gap-3 cursor-pointer group select-none py-1"
     >
-      <div
-        className={`w-5 h-5 rounded-[4px] flex items-center justify-center shrink-0 mt-0.5 transition-colors ${checked
-          ? 'bg-[#111111] text-white border border-[#111111]'
-          : 'bg-white border-2 border-[#8d8d8d] group-hover:border-[#111111]'
-          }`}
-      >
-        {checked && (
-          <svg
-            className="w-3.5 h-3.5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-        )}
+      <div onClick={(e) => e.stopPropagation()} className="shrink-0 mt-0.5 inline-flex">
+        <LiquidCheckbox
+          checked={Boolean(checked)}
+          size="sm"
+          label=""
+          onChange={(next) => {
+            if (next !== Boolean(checked)) {
+              onChange?.();
+            }
+          }}
+        />
       </div>
       <div className="flex-1 min-w-0">
         <span
@@ -696,6 +668,26 @@ function ProductsContent() {
       setLoading(false);
     }
   };
+
+  const drawerPanelRef = useRef(null);
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const refreshGlass = () => {
+      const panel = drawerPanelRef.current;
+      if (!panel) return;
+      panel.dispatchEvent(new Event('scroll'));
+      panel.querySelectorAll('[data-glass-host]').forEach((el) => {
+        el.dispatchEvent(new Event('glass-measure'));
+      });
+      window.dispatchEvent(new Event('scroll'));
+    };
+    const t1 = setTimeout(refreshGlass, 280);
+    const t2 = setTimeout(refreshGlass, 450);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [isModalOpen, activeDrawerTab]);
 
   const handleAddCategory = async (newCat) => {
     const clean = (newCat || '').trim();
@@ -1711,6 +1703,30 @@ function ProductsContent() {
       });
   }, [products, searchQuery, selectedCategory, statusFilter, sortBy]);
 
+  const productSearchLayers = useMemo(() => {
+    const mapItem = (p, idx) => ({
+      value: String(p.slug || p.id || `${p.name}-${idx}`),
+      label: p.name || 'Untitled Product',
+      description: `${p.sku || 'NO-SKU'} • ₹${Number(p.priceNumber || 0).toLocaleString('en-IN')}${p.category ? ` • ${p.category}` : ''}`,
+      keywords: [p.sku || '', p.category || '', p.productId || ''].filter(Boolean),
+      raw: p,
+    });
+    return [
+      {
+        value: 'active',
+        label: 'Active',
+        icon: <Package className="w-4 h-4" />,
+        items: products.filter((p) => !p.hidden).map(mapItem),
+      },
+      {
+        value: 'inactive',
+        label: 'Inactive',
+        icon: <Archive className="w-4 h-4" />,
+        items: products.filter((p) => Boolean(p.hidden)).map(mapItem),
+      },
+    ];
+  }, [products]);
+
   // Discount % calculation helper
   const calculateDiscount = (price, origPrice) => {
     if (!origPrice || origPrice <= price) return null;
@@ -1718,7 +1734,7 @@ function ProductsContent() {
   };
 
   return (
-    <>
+    <GlassSurfaceProvider surface="liquid">
       {/* Toast */}
       {toastMessage && (
         <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[130] bg-[#111111] text-white text-[13px] px-4 py-2 rounded-full border border-neutral-700 flex items-center gap-2 animate-toast pointer-events-none">
@@ -1740,97 +1756,108 @@ function ProductsContent() {
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
-
-
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#111111] hover:bg-black text-white text-[13px] font-medium border border-neutral-900 transition-all duration-150 ease-out active:scale-95 cursor-pointer"
+            <GlassActionButton
+              material="tinted"
+              size="sm"
+              className="bg-[#111111] text-white"
+              icon={<Plus className="w-4 h-4" />}
+              pendingLabel="Opening"
+              successLabel="Editor"
+              resetAfter={900}
+              onAction={() => {
+                openCreateModal();
+                return new Promise((resolve) => setTimeout(resolve, 180));
+              }}
             >
-              <Plus className="w-4 h-4" />
-              <span>Add Product</span>
-            </button>
+              Add Product
+            </GlassActionButton>
           </div>
         </div>
 
-        {/* Search & Filter Bar (Matching screenshot) */}
-        <div className="flex flex-col sm:flex-row items-stretch p-2 px-0 pt-2 sm:items-center gap-1">
-          {/* 1. Search product name */}
-          <div className="relative flex-1 min-w-[220px] ">
-            <input
-              type="text"
-              placeholder="Search product name"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-11 pl-4 pr-10  border border-neutral-200 bg-white text-[13.5px] text-neutral-800 placeholder:text-neutral-400 outline-none focus:border-neutral-900 transition-colors"
+        {/* Search & Filter Bar */}
+        <div className="flex flex-col sm:flex-row items-stretch p-2 px-0 pt-2 sm:items-center gap-2">
+          {/* 1. Search product name (Liquid GlassSearch) */}
+          <div className="flex-1 min-w-[220px]">
+            <GlassSearch
+              label="Search products"
+              placeholder="Search product name, SKU, category..."
+              className="!w-full z-30"
+              tempo="quick"
+              tint={0.6}
+              blur={0}
+              optics={{
+                outlineAlpha: 0,
+                outlineWidth: 0,
+                inner: 1,
+                reflection: 1,
+                caustic: 1,
+                rim: 1,
+                mirror: 1,
+                saturation: 1,
+                shadow: 1,
+                shadowSoftness: 1,
+                shadowOffset: 1,
+                shadowFlush: false,
+              }}
+              layers={productSearchLayers}
+              onQueryChange={(q) => setSearchQuery(q)}
+              onAction={(selected) => {
+                if (selected.raw) openEditModal(selected.raw);
+              }}
             />
-            <Search className="w-4 h-4 text-neutral-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none stroke-[1.75]" />
           </div>
 
-          {/* 2. All types of products */}
-          <div className="relative min-w-[190px]">
-            <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="w-full appearance-none h-11 pl-4 pr-9  border border-neutral-200 bg-white text-[13.5px] text-neutral-800 cursor-pointer outline-none focus:border-neutral-900 transition-colors"
-            >
-              <option value="all">All types of products</option>
-              {categoriesList.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            <svg
-              className="w-2.5 h-2.5 text-neutral-500 fill-current absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              viewBox="0 0 10 6"
-            >
-              <path d="M0 0h10L5 6z" />
-            </svg>
-          </div>
+          {/* 2. All types of products (Liquid GlassDropdownMenu) */}
+          <LiquidDropdownMenu
+            ariaLabel="Product type"
+            value={selectedCategory}
+            onValueChange={(next) => setSelectedCategory(next || 'all')}
+            placeholder="All types of products"
+            triggerClassName="w-full sm:w-auto shrink-0"
+            options={[
+              { value: 'all', label: 'All types of products' },
+              ...categoriesList.map((cat) => ({ value: cat, label: cat })),
+            ]}
+          />
 
-          {/* 3. All statuses */}
-          <div className="relative min-w-[155px]">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full appearance-none h-11 pl-4 pr-9  border border-neutral-200 bg-white text-[13.5px] text-neutral-800 cursor-pointer outline-none focus:border-neutral-900 transition-colors"
-            >
-              <option value="all">All statuses</option>
-              <option value="in_stock">In stock</option>
-              <option value="out_of_stock">Out of stock</option>
-              <option value="visible">Visible</option>
-              <option value="hidden">Hidden</option>
-            </select>
-            <svg
-              className="w-2.5 h-2.5 text-neutral-500 fill-current absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              viewBox="0 0 10 6"
-            >
-              <path d="M0 0h10L5 6z" />
-            </svg>
-          </div>
+          {/* 3. All statuses (Liquid GlassDropdownMenu) */}
+          <LiquidDropdownMenu
+            ariaLabel="Product status"
+            value={statusFilter}
+            onValueChange={(next) => setStatusFilter(next || 'all')}
+            placeholder="All statuses"
+            triggerClassName="w-full sm:w-auto shrink-0"
+            options={[
+              { value: 'all', label: 'All statuses' },
+              { value: 'in_stock', label: 'In stock' },
+              { value: 'out_of_stock', label: 'Out of stock' },
+              { value: 'visible', label: 'Visible' },
+              { value: 'hidden', label: 'Hidden' },
+            ]}
+          />
 
-          {/* Sort Dropdown */}
-          <div className="relative sm:ml-auto min-w-[145px]">
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="w-full appearance-none h-11 pl-4 pr-8  border border-neutral-200 bg-white text-[13px] font-medium text-neutral-700 cursor-pointer outline-none focus:border-neutral-900 transition-colors"
-            >
-              <option value="newest">Sort: Newest</option>
-              <option value="oldest">Sort: Oldest</option>
-              <option value="name_asc">Sort: Name (A-Z)</option>
-              <option value="price_asc">Sort: Price (Low-High)</option>
-              <option value="price_desc">Sort: Price (High-Low)</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-neutral-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
+          {/* Sort Dropdown (Liquid GlassDropdownMenu) */}
+          <LiquidDropdownMenu
+            ariaLabel="Sort products"
+            align="end"
+            value={sortBy}
+            onValueChange={(next) => setSortBy(next || 'newest')}
+            placeholder="Sort: Newest"
+            triggerClassName="w-full sm:w-auto shrink-0 !text-[13px]"
+            options={[
+              { value: 'newest', label: 'Sort: Newest' },
+              { value: 'oldest', label: 'Sort: Oldest' },
+              { value: 'name_asc', label: 'Sort: Name (A-Z)' },
+              { value: 'price_asc', label: 'Sort: Price (Low-High)' },
+              { value: 'price_desc', label: 'Sort: Price (High-Low)' },
+            ]}
+          />
         </div>
 
-        {/* 10. Smooth Bulk Action Bar (Flat border-driven design) */}
+        {/* 10. Smooth Bulk Action Bar */}
         <div className={`grid-collapse ${selectedSlugs.length > 0 ? 'grid-collapse-open' : 'grid-collapse-closed'}`}>
           <div className="grid-collapse-inner">
-            <div className="bg-white border border-neutral-300 text-neutral-900 px-4 py-2.5  flex items-center justify-between gap-3">
+            <div className="bg-white/85 backdrop-blur-md border border-black/10 rounded-2xl text-neutral-900 px-4 py-2.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-[13px] font-medium">
                 <span className="px-2 py-0.5 rounded-full bg-neutral-100 border border-neutral-200 text-neutral-700 text-[11px]">
                   {selectedSlugs.length}
@@ -1839,27 +1866,30 @@ function ProductsContent() {
               </div>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
+                <GlassButton
+                  size="sm"
+                  tint={0.88}
                   onClick={() => handleBulkVisibility(false)}
-                  className="px-3 py-1 rounded-full border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-[12px] font-medium text-neutral-800 cursor-pointer transition-all duration-150 ease-out active:scale-95"
+                  className="text-[12px] font-medium"
                 >
                   Show in Store
-                </button>
-                <button
-                  type="button"
+                </GlassButton>
+                <GlassButton
+                  size="sm"
+                  tint={0.88}
                   onClick={() => handleBulkVisibility(true)}
-                  className="px-3 py-1 rounded-full border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-[12px] font-medium text-neutral-800 cursor-pointer transition-all duration-150 ease-out active:scale-95"
+                  className="text-[12px] font-medium"
                 >
                   Hide
-                </button>
-                <button
-                  type="button"
+                </GlassButton>
+                <GlassButton
+                  material="tinted"
+                  size="sm"
                   onClick={handleBulkDelete}
-                  className="px-3 py-1 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[12px] font-medium text-rose-700 cursor-pointer transition-all duration-150 ease-out active:scale-95"
+                  className="bg-rose-600 text-white text-[12px] font-medium"
                 >
                   Delete
-                </button>
+                </GlassButton>
                 <button
                   type="button"
                   onClick={() => setSelectedSlugs([])}
@@ -1923,21 +1953,22 @@ function ProductsContent() {
                     {/* SKU Column */}
                     <th className="py-3 px-4 border-r border-neutral-200 whitespace-nowrap w-[170px]">
                       <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={toggleSelectAll}
-                          className={`w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 cursor-pointer transition-colors ${selectedSlugs.length > 0
-                            ? 'bg-[#111111] border border-[#111111] text-white'
-                            : 'border border-neutral-300 bg-white hover:border-neutral-400'
-                            }`}
+                        <span
                           title={selectedSlugs.length === filteredAndSortedProducts.length ? 'Deselect all' : 'Select all'}
+                          className="inline-flex items-center"
                         >
-                          {selectedSlugs.length === filteredAndSortedProducts.length && filteredAndSortedProducts.length > 0 ? (
-                            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                          ) : selectedSlugs.length > 0 ? (
-                            <span className="w-2.5 h-[2px] bg-white rounded-full" />
-                          ) : null}
-                        </button>
+                          <LiquidCheckbox
+                            checked={filteredAndSortedProducts.length > 0 && selectedSlugs.length === filteredAndSortedProducts.length}
+                            size="sm"
+                            label=""
+                            onChange={(nextChecked) => {
+                              const allChecked = filteredAndSortedProducts.length > 0 && selectedSlugs.length === filteredAndSortedProducts.length;
+                              if (nextChecked !== allChecked) {
+                                toggleSelectAll();
+                              }
+                            }}
+                          />
+                        </span>
                         <span>SKU</span>
                       </div>
                     </th>
@@ -2062,16 +2093,18 @@ function ProductsContent() {
                         {/* SKU */}
                         <td className="py-3.5 px-4 border-r border-neutral-200 whitespace-nowrap">
                           <div className="flex items-center gap-3">
-                            <button
-                              type="button"
-                              onClick={(e) => toggleSelectRow(slug, e)}
-                              className={`w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 cursor-pointer transition-colors ${isSelected
-                                ? 'bg-[#111111] border border-[#111111] text-white'
-                                : 'border border-neutral-300 bg-white hover:border-neutral-400'
-                                }`}
-                            >
-                              {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-                            </button>
+                            <div onClick={(e) => e.stopPropagation()} className="inline-flex items-center">
+                              <LiquidCheckbox
+                                checked={isSelected}
+                                size="sm"
+                                label=""
+                                onChange={(nextChecked) => {
+                                  if (nextChecked !== isSelected) {
+                                    toggleSelectRow(slug);
+                                  }
+                                }}
+                              />
+                            </div>
                             <span className="text-[13px] text-neutral-700 font-medium">
                               {sku}
                             </span>
@@ -2218,20 +2251,18 @@ function ProductsContent() {
                           <div className="inline-flex flex-col items-stretch">
                             <div className="flex items-center justify-start gap-2">
                               {/* Toggle Active / Inactive switch */}
-                              <button
-                                type="button"
-                                role="switch"
-                                aria-checked={!isHidden}
-                                onClick={() => handleToggleHide(slug, isHidden)}
-                                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer border ${!isHidden ? 'bg-[#111111] border-neutral-900' : 'bg-neutral-200 border-neutral-300'
-                                  }`}
-                                title={!isHidden ? 'Deactivate product' : 'Activate product'}
-                              >
-                                <span
-                                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${!isHidden ? 'translate-x-4.5' : 'translate-x-0.5'
-                                    }`}
+                              <span title={!isHidden ? 'Deactivate product' : 'Activate product'} className="inline-flex items-center">
+                                <LiquidSwitch
+                                  checked={!isHidden}
+                                  size="sm"
+                                  label=""
+                                  onChange={(nextActive) => {
+                                    if (nextActive !== !isHidden) {
+                                      handleToggleHide(slug, isHidden);
+                                    }
+                                  }}
                                 />
-                              </button>
+                              </span>
 
                               {/* Edit */}
                               <button
@@ -2272,28 +2303,25 @@ function ProductsContent() {
                                 }`}
                             >
                               <div className="min-h-0 overflow-hidden">
-                                <div className="flex items-center justify-start gap-2 pt-1.5 border-t border-neutral-100">
-                                  <button
-                                    type="button"
-                                    role="switch"
-                                    aria-checked={isPreOrder}
-                                    disabled={!isHidden}
-                                    onClick={() => handleTogglePreOrder(slug, isPreOrder)}
-                                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer border ${isPreOrder
-                                        ? 'bg-[#111111] border-neutral-900'
-                                        : 'bg-neutral-200 border-neutral-300'
-                                      }`}
-                                    title={isPreOrder ? 'Turn off pre-order' : 'Turn on pre-order'}
-                                  >
-                                    <span
-                                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform duration-200 ${isPreOrder ? 'translate-x-4.5' : 'translate-x-0.5'
-                                        }`}
-                                    />
-                                  </button>
-                                  <span className="text-[11.5px] font-medium text-neutral-700 text-left">
-                                    Pre-order
-                                  </span>
-                                </div>
+                                {isHidden && (
+                                  <div className="flex items-center justify-start gap-2 pt-1.5 border-t border-neutral-100">
+                                    <span title={isPreOrder ? 'Turn off pre-order' : 'Turn on pre-order'} className="inline-flex items-center">
+                                      <LiquidSwitch
+                                        checked={isPreOrder}
+                                        size="sm"
+                                        label=""
+                                        onChange={(nextPreOrder) => {
+                                          if (nextPreOrder !== isPreOrder) {
+                                            handleTogglePreOrder(slug, isPreOrder);
+                                          }
+                                        }}
+                                      />
+                                    </span>
+                                    <span className="text-[11.5px] font-medium text-neutral-700 text-left">
+                                      Pre-order
+                                    </span>
+                                  </div>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -2334,12 +2362,16 @@ function ProductsContent() {
         <div className="fixed inset-0 z-[120] overflow-hidden flex justify-end">
           {/* Backdrop */}
           <div
+            data-glass-skip=""
             className="fixed inset-0 bg-black/60 transition-opacity duration-300 backdrop-blur-[2px]"
             onClick={() => setIsModalOpen(false)}
           />
 
           {/* Slide-over Drawer Panel */}
-          <div className="relative w-full max-w-3xl lg:max-w-4xl bg-white h-full border-l border-[#e5e5e5] flex flex-col z-10 shadow-2xl animate-drawer-right">
+          <div
+            ref={drawerPanelRef}
+            className="relative w-full max-w-3xl lg:max-w-4xl bg-white h-full border-l border-[#e5e5e5] flex flex-col z-10 shadow-2xl animate-drawer-right"
+          >
             {/* Drawer Header */}
             <div className="px-4 sm:px-6 py-3.5 sm:py-4.5 border-b border-[#e5e5e5] bg-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -2394,32 +2426,32 @@ function ProductsContent() {
               </button>
             </div>
 
-            {/* 6-Tab Navigation Bar */}
-            <div className="flex items-center border-b border-[#e5e5e5] bg-white px-4 overflow-x-auto shrink-0 scrollbar-none">
-              {DRAWER_TABS.map((tab) => {
-                const isActive = activeDrawerTab === tab.id;
-                const hasMissing = requiredIssues.some((issue) => issue.tab === tab.id);
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveDrawerTab(tab.id)}
-                    className={`flex items-center gap-2 px-3.5 py-3 text-[13px] font-medium whitespace-nowrap border-b-2 transition-colors cursor-pointer ${isActive
-                      ? 'border-[#111111] text-[#111111] font-semibold'
-                      : 'border-transparent text-[#707072] hover:text-[#111111]'
-                      }`}
-                    style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
-                  >
-                    <span>{tab.label}</span>
-                    {hasMissing && (
-                      <span
-                        title="Contains required fields that must be filled"
-                        className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"
-                      />
-                    )}
-                  </button>
-                );
-              })}
+            {/* 6-Tab Navigation Bar (Liquid GlassTabs) */}
+            <div className="border-b border-[#e5e5e5] bg-white px-4 py-2 overflow-x-auto shrink-0 scrollbar-none">
+              <GlassTabs
+                aria-label="Product Editor Sections"
+                size="sm"
+                className="ring-1 ring-black/10 ring-inset shadow-2xs"
+                value={activeDrawerTab}
+                onValueChange={setActiveDrawerTab}
+                options={DRAWER_TABS.map((tab) => {
+                  const hasMissing = requiredIssues.some((issue) => issue.tab === tab.id);
+                  return {
+                    value: tab.id,
+                    label: (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>{tab.label}</span>
+                        {hasMissing && (
+                          <span
+                            title="Contains required fields that must be filled"
+                            className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"
+                          />
+                        )}
+                      </span>
+                    ),
+                  };
+                })}
+              />
             </div>
 
             {/* Drawer Body - Form */}
@@ -2563,7 +2595,7 @@ function ProductsContent() {
                       placeholder="e.g. Aesthetx Ways"
                     />
 
-                    {/* Target Audience */}
+                    {/* Target Audience (Liquid GlassTabs) */}
                     <div>
                       <span
                         className="block text-[13px] font-medium text-[#111111] mb-2"
@@ -2571,22 +2603,14 @@ function ProductsContent() {
                       >
                         Target Audience *
                       </span>
-                      <div className="flex items-center gap-2">
-                        {GENDERS.map((g) => (
-                          <button
-                            key={g.id}
-                            type="button"
-                            onClick={() => setFormData({ ...formData, gender: g.id })}
-                            className={`px-5 py-2 rounded-full text-[13px] transition-all cursor-pointer ${formData.gender === g.id
-                              ? 'bg-[#111111] text-white font-medium shadow-sm'
-                              : '  text-[#707072] hover:text-[#111111] hover:bg-[#ebebeb]'
-                              }`}
-                            style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
-                          >
-                            {g.label}
-                          </button>
-                        ))}
-                      </div>
+                      <GlassTabs
+                        aria-label="Target Audience"
+                        size="md"
+                        className="ring-1 ring-black/10 ring-inset shadow-2xs"
+                        value={formData.gender || null}
+                        onValueChange={(next) => setFormData({ ...formData, gender: next })}
+                        options={GENDERS.map((g) => ({ value: g.id, label: g.label }))}
+                      />
                     </div>
 
                     {/* Tags */}
@@ -3213,10 +3237,11 @@ function ProductsContent() {
                           Add Size:
                         </span>
                         <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
+                          <GlassInput
+                            size="sm"
+                            clearable={false}
                             value={newSizeInput}
-                            onChange={(e) => setNewSizeInput(e.target.value)}
+                            onValueChange={setNewSizeInput}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') {
                                 e.preventDefault();
@@ -3224,16 +3249,19 @@ function ProductsContent() {
                               }
                             }}
                             placeholder="e.g. M, XL, Free Size"
-                            className="h-8 px-3 rounded-lg border border-neutral-300 bg-white text-[12.5px] text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-black w-36"
+                            optics={INPUT_NO_SHADOW_OPTICS}
+                            className="w-40 !shadow-none"
                           />
-                          <button
-                            type="button"
+                          <GlassButton
+                            size="sm"
+                            material="tinted"
                             onClick={handleAddNewSize}
-                            className="h-8 px-3 rounded-lg bg-[#111111] hover:bg-black text-white text-[12px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                            icon={<Plus className="w-3.5 h-3.5" />}
+                            iconPosition="start"
+                            className="bg-[#111111] text-white text-[12px]"
                           >
-                            <Plus className="w-3.5 h-3.5" />
-                            Add
-                          </button>
+                            Add Size
+                          </GlassButton>
                         </div>
                       </div>
 
@@ -3277,30 +3305,17 @@ function ProductsContent() {
                                   }`}
                               >
                                 <td className="py-3.5 px-1 text-center align-top pt-3.5 w-[44px]">
-                                  <div
-                                    onClick={() => updateVariant(idx, 'active', !isActive)}
-                                    className="flex justify-center cursor-pointer"
-                                  >
-                                    <div
-                                      className={`w-5 h-5 rounded-[4px] flex items-center justify-center transition-colors ${isActive
-                                        ? 'bg-[#111111] text-white border border-[#111111]'
-                                        : 'bg-white border-2 border-[#8d8d8d] hover:border-[#111111]'
-                                        }`}
-                                    >
-                                      {isActive && (
-                                        <svg
-                                          className="w-3.5 h-3.5"
-                                          viewBox="0 0 24 24"
-                                          fill="none"
-                                          stroke="currentColor"
-                                          strokeWidth="3.5"
-                                          strokeLinecap="round"
-                                          strokeLinejoin="round"
-                                        >
-                                          <polyline points="20 6 9 17 4 12" />
-                                        </svg>
-                                      )}
-                                    </div>
+                                  <div className="flex justify-center">
+                                    <LiquidCheckbox
+                                      checked={isActive}
+                                      size="sm"
+                                      label=""
+                                      onChange={(nextActive) => {
+                                        if (nextActive !== isActive) {
+                                          updateVariant(idx, 'active', nextActive);
+                                        }
+                                      }}
+                                    />
                                   </div>
                                 </td>
                                 <td className="py-3.5 px-3 align-top pt-3 w-[120px]">
@@ -3761,25 +3776,15 @@ function ProductsContent() {
                           </div>
 
                           {/* Search Bar for Catalog Items */}
-                          <div className="relative mb-2.5">
-                            <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              type="text"
-                              value={relationsSearch}
-                              onChange={(e) => setRelationsSearch(e.target.value)}
-                              placeholder="Search by name, SKU, price, category..."
-                              className="w-full h-8.5 pl-8.5 pr-8 rounded-[8px] border border-[#e5e5e5] bg-white text-[12px] text-[#111111] placeholder:text-[#8d8d8d] outline-none focus:border-[#111111] transition-colors"
-                            />
-                            {relationsSearch && (
-                              <button
-                                type="button"
-                                onClick={() => setRelationsSearch('')}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 text-[14px] leading-none cursor-pointer"
-                              >
-                                ×
-                              </button>
-                            )}
-                          </div>
+                          <GlassInput
+                            size="sm"
+                            start={<Search className="w-3.5 h-3.5" />}
+                            value={relationsSearch}
+                            onValueChange={setRelationsSearch}
+                            placeholder="Search by name, SKU, price, category..."
+                            optics={INPUT_NO_SHADOW_OPTICS}
+                            className="!w-full !shadow-none mb-2.5"
+                          />
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 overflow-y-auto">
                             {(() => {
@@ -3881,25 +3886,15 @@ function ProductsContent() {
                           </div>
 
                           {/* Search Bar for Colorways */}
-                          <div className="relative mb-2.5">
-                            <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              type="text"
-                              value={relationsSearch}
-                              onChange={(e) => setRelationsSearch(e.target.value)}
-                              placeholder="Search by name, SKU, price, category..."
-                              className="w-full h-8.5 pl-8.5 pr-8 rounded-[8px] border border-[#e5e5e5] bg-white text-[12px] text-[#111111] placeholder:text-[#8d8d8d] outline-none focus:border-[#111111] transition-colors"
-                            />
-                            {relationsSearch && (
-                              <button
-                                type="button"
-                                onClick={() => setRelationsSearch('')}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 text-[14px] leading-none cursor-pointer"
-                              >
-                                ×
-                              </button>
-                            )}
-                          </div>
+                          <GlassInput
+                            size="sm"
+                            start={<Search className="w-3.5 h-3.5" />}
+                            value={relationsSearch}
+                            onValueChange={setRelationsSearch}
+                            placeholder="Search by name, SKU, price, category..."
+                            optics={INPUT_NO_SHADOW_OPTICS}
+                            className="!w-full !shadow-none mb-2.5"
+                          />
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-[12px]">
                             {(() => {
@@ -4276,14 +4271,14 @@ function ProductsContent() {
 
                 {/* 2. Action Buttons Row */}
                 <div className="flex items-center justify-between gap-2 sm:gap-3">
-                  <button
-                    type="button"
+                  <GlassButton
+                    size="md"
+                    material="tinted"
                     onClick={() => setIsModalOpen(false)}
-                    className="h-[42px] sm:h-[44px] px-3.5 sm:px-6 rounded-full border border-[#8d8d8d] hover:border-[#111111] text-[#111111] text-[13px] sm:text-[13.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer bg-white"
-                    style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
+                    className="bg-white border border-black/15 text-[#111111] px-4 sm:px-6 text-[13px] sm:text-[13.5px]"
                   >
                     Cancel
-                  </button>
+                  </GlassButton>
 
                   <div className="flex items-center gap-1.5 sm:gap-2.5">
                     {/* Previous / Next tab buttons */}
@@ -4292,49 +4287,51 @@ function ProductsContent() {
                       return (
                         <>
                           {currentIdx > 0 && (
-                            <button
-                              type="button"
+                            <GlassButton
+                              size="md"
+                              material="tinted"
                               onClick={() => setActiveDrawerTab(DRAWER_TABS[currentIdx - 1].id)}
-                              className="h-[42px] sm:h-[44px] px-3 sm:px-5 rounded-full border border-[#8d8d8d] hover:border-[#111111] text-[#111111] text-[12.5px] sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer bg-white"
-                              style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
+                              className="bg-white border border-black/15 text-[#111111] px-3.5 sm:px-5 text-[12.5px] sm:text-[13px]"
                               title="Previous tab"
                             >
                               <span className="hidden sm:inline">Previous</span>
                               <span className="sm:hidden">←</span>
-                            </button>
+                            </GlassButton>
                           )}
                           {currentIdx < DRAWER_TABS.length - 1 && (
-                            <button
-                              type="button"
+                            <GlassButton
+                              size="md"
+                              material="tinted"
                               onClick={() => setActiveDrawerTab(DRAWER_TABS[currentIdx + 1].id)}
-                              className="h-[42px] sm:h-[44px] px-3 sm:px-5 rounded-full border border-[#111111] text-[#111111] hover:  text-[12.5px] sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer bg-white"
-                              style={{ fontFamily: "'Helvetica Now Text', sans-serif" }}
+                              className="bg-white border border-black/15 text-[#111111] px-3.5 sm:px-5 text-[12.5px] sm:text-[13px]"
                               title="Next tab"
                             >
                               <span className="hidden sm:inline">Next Tab</span>
                               <span className="sm:hidden">Next →</span>
-                            </button>
+                            </GlassButton>
                           )}
                         </>
                       );
                     })()}
 
-                    <button
+                    <GlassButton
                       type="submit"
+                      material="tinted"
+                      size="md"
                       disabled={!isFormValid || saving}
                       title={
                         !isFormValid
                           ? `Cannot save: Please fill required fields: ${requiredIssues.map((i) => i.label).join(', ')}`
                           : ''
                       }
-                      className={`h-[42px] sm:h-[44px] px-4 sm:px-7 rounded-full text-[13px] sm:text-[14px] font-medium whitespace-nowrap shrink-0 transition-all flex items-center justify-center gap-2 shadow-sm ${isFormValid && !saving
-                        ? 'bg-[#111111] hover:bg-black text-white cursor-pointer active:scale-[0.99]'
-                        : 'bg-[#f0f0f0] text-[#a0a0a0] border border-[#e0e0e0] cursor-not-allowed opacity-80'
-                        }`}
-                      style={{ fontFamily: "'Helvetica Now Text Medium', sans-serif" }}
+                      className={`px-5 sm:px-7 text-[13px] sm:text-[14px] ${
+                        isFormValid && !saving
+                          ? 'bg-[#111111] text-white'
+                          : 'bg-neutral-300 text-neutral-600'
+                      }`}
                     >
                       {saving ? 'Saving...' : 'Save Product'}
-                    </button>
+                    </GlassButton>
                   </div>
                 </div>
               </div>
@@ -4396,7 +4393,7 @@ function ProductsContent() {
           </div>
         </div>
       )}
-    </>
+    </GlassSurfaceProvider>
   );
 }
 

@@ -1,8 +1,12 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
+import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
+import { GlassSearch } from "@/components/liquid-glass/glass-search";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
+import { Checkbox } from "@/components/liquid-glass/controls/Checkbox";
 import QRCode from "qrcode";
 import {
   executeThermalReceiptPrint,
@@ -143,8 +147,10 @@ export default function BillingPage() {
     setActiveDropdownRowId(null);
   };
 
-  // View toggle: "catalog" or "history"
+  // View toggle: "catalog" or "history" (and transient "insight" navigation tab)
+  const router = useRouter();
   const [topSectionView, setTopSectionView] = useState("catalog");
+  const [navTab, setNavTab] = useState("catalog");
   const [editingBill, setEditingBill] = useState(null);
 
   // Password confirmation modal state
@@ -188,6 +194,41 @@ export default function BillingPage() {
       return bNum.includes(q) || cName.includes(q) || cPhone.includes(q) || cEmail.includes(q) || itemsText.includes(q);
     });
   }, [billsHistory, searchQuery]);
+
+  const searchLayers = useMemo(
+    () => [
+      {
+        value: "catalog",
+        label: "Catalog",
+        icon: <Layers className="w-4 h-4" />,
+        items: allItems.map((item, idx) => ({
+          value: String(item.id || `${item.name}-${idx}`),
+          label: item.name,
+          description: `₹${Number(item.price || 0).toFixed(2)} • ${item.category || "Item"}`,
+          keywords: [item.category || "", item.sku || ""].filter(Boolean),
+          raw: item,
+        })),
+      },
+      {
+        value: "history",
+        label: "History",
+        icon: <History className="w-4 h-4" />,
+        items: billsHistory.map((bill, idx) => ({
+          value: String(bill._id || bill.billNumber || idx),
+          label: `#${bill.billNumber} — ${bill.customerName || "Walk-in Guest"}`,
+          description: `₹${Number(bill.total || 0).toFixed(2)}${bill.customerPhone ? ` • ${bill.customerPhone}` : ""}`,
+          keywords: [
+            String(bill.billNumber || ""),
+            bill.customerPhone || "",
+            bill.customerEmail || "",
+            ...(bill.items || []).map((it) => it.productName || it.name || ""),
+          ].filter(Boolean),
+          raw: bill,
+        })),
+      },
+    ],
+    [allItems, billsHistory]
+  );
 
   // Active Store Location & Cashier State
   const [branchesConfig, setBranchesConfig] = useState(STORE_BRANCHES);
@@ -1096,140 +1137,105 @@ Thank you for supporting Aesthetx Ways! ❤️`;
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
             </div>
 
-            {/* Branch Switcher: Patna / Gaya */}
-            <div className="flex items-center p-0.5 rounded-lg bg-neutral-200/80 border border-neutral-300/80 shadow-2xs select-none">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveBranch("patna");
-                  if (typeof window !== "undefined") localStorage.setItem("pos_branch", "patna");
-                  toast.success("Active Store: Patna Branch");
-                }}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold tracking-wider uppercase transition-all cursor-pointer ${activeBranch === "patna"
-                    ? "bg-[#111111] text-white shadow-xs"
-                    : "text-neutral-600 hover:text-black"
-                  }`}
-              >
-                Patna
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveBranch("gaya");
-                  if (typeof window !== "undefined") localStorage.setItem("pos_branch", "gaya");
-                  toast.success("Active Store: Gaya Branch");
-                }}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold tracking-wider uppercase transition-all cursor-pointer ${activeBranch === "gaya"
-                    ? "bg-[#111111] text-white shadow-xs"
-                    : "text-neutral-600 hover:text-black"
-                  }`}
-              >
-                Gaya
-              </button>
-            </div>
+            {/* Branch Switcher: Patna / Gaya (Liquid GlassTabs) */}
+            <GlassTabs
+              aria-label="Store Branch Switcher"
+              size="sm"
+              className="ring-1 ring-black/10 ring-inset shadow-2xs"
+              value={activeBranch}
+              onValueChange={(next) => {
+                setActiveBranch(next);
+                if (typeof window !== "undefined") localStorage.setItem("pos_branch", next);
+                toast.success(`Active Store: ${next === "patna" ? "Patna Branch" : "Gaya Branch"}`);
+              }}
+              options={[
+                { value: "patna", label: "PATNA" },
+                { value: "gaya", label: "GAYA" },
+              ]}
+            />
           </div>
 
-          {/* Center: Search Group */}
-          <div className="flex-1 max-w-[500px]">
-            <div className="flex items-center border border-neutral-300 rounded-lg bg-white overflow-hidden shadow-2xs focus-within:border-[#111111] transition-all">
-              <div className="flex items-center gap-2 px-3 flex-1">
-                <Search className="w-4 h-4 text-neutral-400 shrink-0" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={
-                    topSectionView === "catalog"
-                      ? "Search by Item Name, Category..."
-                      : "Search by Order ID, Customer, Phone, Item..."
-                  }
-                  className="w-full py-2 text-[13px] outline-none text-[#111111] placeholder:text-neutral-400 bg-transparent"
-                />
-              </div>
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  className="px-2 text-neutral-400 hover:text-black text-xs cursor-pointer"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
+          {/* Center: Search Group (Liquid GlassSearch) */}
+          <div className="flex-1 max-w-[500px] min-w-[260px]">
+            <GlassSearch
+              label="Search catalog or billing history"
+              placeholder={
+                topSectionView === "catalog"
+                  ? "Search by Item Name, Category..."
+                  : "Search by Order ID, Customer, Phone, Item..."
+              }
+              className="!w-full z-30"
+              tempo="quick"
+              layers={searchLayers}
+              onQueryChange={(q) => setSearchQuery(q)}
+              onAction={(selected, layer) => {
+                if (layer.value === "catalog" && selected.raw) {
+                  handleAddItemToCart(selected.raw);
+                } else if (layer.value === "history" && selected.raw) {
+                  handleLoadBillIntoEditor(selected.raw);
+                }
+              }}
+            />
           </div>
 
-            {/* Overview / Insights Link Button */}
-            <Link
-              href="/website/billing/insight"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs font-semibold tracking-wide text-neutral-700 hover:text-black hover:border-black transition-all shadow-2xs select-none"
-              title="View Billing Overview & Analytics"
-            >
-              <BarChart2 className="w-3.5 h-3.5 text-neutral-500" />
-              <span>Insights</span>
-            </Link>
-
-            {/* Section View Switcher (Items Catalog vs Billing History) - Glass Tabs with Bottom Sliding Indicator */}
-            <div className="relative flex shrink-0 select-none">
-            <button
-              type="button"
-              onClick={() => setTopSectionView("catalog")}
-              className={`relative z-10 flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold tracking-wide transition-colors cursor-pointer select-none ${topSectionView === "catalog"
-                  ? "text-[#111111]"
-                  : "text-neutral-500 hover:text-neutral-900"
-                }`}
-            >
-              {topSectionView === "catalog" && (
-                <motion.div
-                  layoutId="activeCatalogHistoryTab"
-                  transition={{ type: "spring", stiffness: 450, damping: 32 }}
-                  className="absolute inset-0 bg-white/95 rounded-lg shadow-xs border border-black/5 -z-10 flex flex-col justify-end overflow-hidden"
-                >
-                  <div className="absolute inset-x-2 top-0 h-[1px] bg-gradient-to-r from-transparent via-white to-transparent" />
-                  <div className="w-full h-[2.5px] bg-[#111111] rounded-full" />
-                </motion.div>
-              )}
-              <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>Catalog</span>
-              <span
-                className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono transition-colors ${topSectionView === "catalog"
-                    ? "bg-neutral-100 text-neutral-900 border border-neutral-200"
-                    : "bg-neutral-200/70 text-neutral-500"
-                  }`}
-              >
-                {allItems.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTopSectionView("history")}
-              className={`relative z-10 flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold tracking-wide transition-colors cursor-pointer select-none ${topSectionView === "history"
-                  ? "text-[#111111]"
-                  : "text-neutral-500 hover:text-neutral-900"
-                }`}
-            >
-              {topSectionView === "history" && (
-                <motion.div
-                  layoutId="activeCatalogHistoryTab"
-                  transition={{ type: "spring", stiffness: 450, damping: 32 }}
-                  className="absolute inset-0 bg-white/95 rounded-lg shadow-xs border border-black/5 -z-10 flex flex-col justify-end overflow-hidden"
-                >
-                  <div className="absolute inset-x-2 top-0 h-[1px] bg-gradient-to-r from-transparent via-white to-transparent" />
-                  <div className="w-full h-[2.5px] bg-[#111111] rounded-full" />
-                </motion.div>
-              )}
-              <History className="w-3.5 h-3.5 shrink-0" />
-              <span>History</span>
-              <span
-                className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono transition-colors ${topSectionView === "history"
-                    ? "bg-neutral-100 text-neutral-900 border border-neutral-200"
-                    : "bg-neutral-200/70 text-neutral-500"
-                  }`}
-              >
-                {billsHistory.length}
-              </span>
-            </button>
-          </div>
+          {/* Section Switcher: Insights, Catalog, History (Liquid GlassTabs) */}
+          <GlassTabs
+            aria-label="Billing View Switcher"
+            size="md"
+            className="shrink-0 ring-1 ring-black/10 ring-inset shadow-2xs"
+            value={navTab}
+            onValueChange={(next) => {
+              setNavTab(next);
+              if (next === "insight") {
+                router.push("/website/billing/insight");
+              } else {
+                setTopSectionView(next);
+              }
+            }}
+            options={[
+              {
+                value: "insight",
+                label: "Insights",
+                icon: <BarChart2 className="w-3.5 h-3.5" />,
+              },
+              {
+                value: "catalog",
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Catalog</span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono transition-colors ${
+                        navTab === "catalog"
+                          ? "bg-black/[0.08] text-neutral-900"
+                          : "bg-black/[0.05] text-neutral-500"
+                      }`}
+                    >
+                      {allItems.length}
+                    </span>
+                  </span>
+                ),
+                icon: <Layers className="w-3.5 h-3.5" />,
+              },
+              {
+                value: "history",
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>History</span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono transition-colors ${
+                        navTab === "history"
+                          ? "bg-black/[0.08] text-neutral-900"
+                          : "bg-black/[0.05] text-neutral-500"
+                      }`}
+                    >
+                      {billsHistory.length}
+                    </span>
+                  </span>
+                ),
+                icon: <History className="w-3.5 h-3.5" />,
+              },
+            ]}
+          />
         </div>
       </div>
 
@@ -2032,15 +2038,12 @@ Thank you for supporting Aesthetx Ways! ❤️`;
 
               {/* Right: Round Off & Total (Fully Editable) */}
               <div className="flex items-center gap-2.5 shrink-0 pt-1 self-start">
-                <label className="flex items-center gap-1.5 cursor-pointer select-none text-xs font-medium text-neutral-700">
-                  <input
-                    type="checkbox"
-                    checked={roundOffActive}
-                    onChange={(e) => handleToggleRoundOff(e.target.checked)}
-                    className="w-3.5 h-3.5 text-blue-600 rounded cursor-pointer accent-blue-600"
-                  />
-                  <span>Round Off</span>
-                </label>
+                <Checkbox
+                  checked={roundOffActive}
+                  onChange={(next) => handleToggleRoundOff(next)}
+                  label="Round Off"
+                  size="sm"
+                />
 
                 <input
                   type="text"
@@ -2084,19 +2087,21 @@ Thank you for supporting Aesthetx Ways! ❤️`;
               </button>
             )}
 
-            <button
-              type="button"
+            <GlassButton
+              material="tinted"
+              size="md"
               disabled={isSubmitting}
               onClick={handleProcessBillAndPrint}
-              className={`px-8 py-2 rounded-lg text-xs font-bold tracking-wide shadow-sm transition-all cursor-pointer active:scale-[0.99] ${isSubmitting
-                  ? "bg-neutral-400 text-white cursor-not-allowed opacity-70"
+              className={`px-8 text-xs font-bold tracking-wide ${
+                isSubmitting
+                  ? "bg-neutral-400 text-white"
                   : editingBill
-                    ? "bg-amber-600 hover:bg-amber-700 text-white"
-                    : "bg-[#1976d2] hover:bg-blue-700 text-white"
-                }`}
+                    ? "bg-amber-600 text-white"
+                    : "bg-[#1976d2] text-white"
+              }`}
             >
               {isSubmitting ? "Processing..." : editingBill ? "Confirm Edit & Save Bill" : "Save"}
-            </button>
+            </GlassButton>
           </div>
         </section>
       )}
